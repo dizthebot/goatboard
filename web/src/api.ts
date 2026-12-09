@@ -3,12 +3,38 @@ export type Status = (typeof STATUSES)[number];
 
 export const STATUS_LABEL: Record<Status, string> = {
   backlog: "Backlog",
-  todo: "To do",
-  in_progress: "In progress",
-  review: "Review",
-  blocked: "Blocked",
-  done: "Done",
+  todo: "Por hacer",
+  in_progress: "En curso",
+  review: "Revisión",
+  blocked: "Bloqueada",
+  done: "Hecha",
 };
+
+export const STATUS_HINT: Record<Status, string> = {
+  backlog: "Ideas aún sin preparar",
+  todo: "Listas para que un agente las coja",
+  in_progress: "Un agente está trabajando",
+  review: "Esperando al reviewer",
+  blocked: "Necesitan algo (a menudo, a ti)",
+  done: "Terminadas y aprobadas",
+};
+
+const AGENT_COLORS: Record<string, string> = {
+  planner: "#a78bfa",
+  dev: "#60a5fa",
+  reviewer: "#fbbf24",
+  review: "#fbbf24",
+  human: "#34d399",
+  system: "#6b7280",
+};
+const PALETTE = ["#f472b6", "#22d3ee", "#fb923c", "#a3e635", "#e879f9", "#2dd4bf", "#f87171"];
+
+export function agentColor(name: string) {
+  if (AGENT_COLORS[name]) return AGENT_COLORS[name];
+  let h = 0;
+  for (const c of name) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return PALETTE[h % PALETTE.length];
+}
 
 export interface Task {
   id: number;
