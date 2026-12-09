@@ -16,8 +16,26 @@ export interface Task {
   claimed_by: string | null;
   lease_until: number | null;
   created_by: string;
+  attempts: number;
   created_at: number;
   updated_at: number;
+}
+
+export interface Run {
+  id: number;
+  task_id: number;
+  agent: string;
+  kind: "work" | "review" | "mention";
+  status: "running" | "done" | "failed" | "killed" | "timeout";
+  pid: number | null;
+  workdir: string | null;
+  log_path: string | null;
+  session_id: string | null;
+  cost_usd: number | null;
+  exit_code: number | null;
+  summary: string | null;
+  started_at: number;
+  ended_at: number | null;
 }
 
 export interface Message {
@@ -91,13 +109,47 @@ db.exec(`
     payload TEXT NOT NULL DEFAULT '{}',
     created_at INTEGER NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS runs (
+    id INTEGER PRIMARY KEY,
+    task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    agent TEXT NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'work',
+    status TEXT NOT NULL DEFAULT 'running',
+    pid INTEGER,
+    workdir TEXT,
+    log_path TEXT,
+    session_id TEXT,
+    cost_usd REAL,
+    exit_code INTEGER,
+    summary TEXT,
+    started_at INTEGER NOT NULL,
+    ended_at INTEGER
+  );
+  CREATE TABLE IF NOT EXISTS wakeups (
+    id INTEGER PRIMARY KEY,
+    agent TEXT NOT NULL,
+    task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    message_id INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    created_at INTEGER NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
   CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status);
+  CREATE INDEX IF NOT EXISTS idx_runs_task ON runs(task_id);
   CREATE INDEX IF NOT EXISTS idx_messages_task ON messages(task_id);
 `);
 
+const cols = (db.prepare("PRAGMA table_info(tasks)").all() as { name: string }[]).map((c) => c.name);
+if (!cols.includes("attempts")) db.exec("ALTER TABLE tasks ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0");
+
 const now = () => Date.now();
 
-function emit(type: string, actor: string, taskId: number | null, payload: unknown = {}) {
+/** Live-only event (not stored), e.g. streaming agent output. */
+export function emitLive(type: string, payload: unknown) {
+  bus.emit("event", { id: 0, type, task_id: null, actor: "system", payload, created_at: now() });
+}
+
+export function emit(type: string, actor: string, taskId: number | null, payload: unknown = {}) {
   const created_at = now();
   const r = db
     .prepare("INSERT INTO events (type, task_id, actor, payload, created_at) VALUES (?, ?, ?, ?, ?)")
@@ -118,6 +170,8 @@ function tx<T>(fn: () => T): T {
   }
 }
 
+export { tx };
+
 export class BoardError extends Error {
   code: number;
   constructor(message: string, code = 400) {
@@ -127,7 +181,7 @@ export class BoardError extends Error {
 }
 
 function touchAgent(name: string, patch: { status?: string; current_task?: number | null } = {}) {
-  if (name === "human") return;
+  if (name === "human" || name === "system") return;
   db.prepare(
     `INSERT INTO agents (name, status, current_task, last_seen) VALUES (?, ?, ?, ?)
      ON CONFLICT(name) DO UPDATE SET last_seen = excluded.last_seen,
@@ -256,61 +310,112 @@ export function updateTask(id: number, patch: TaskPatch, actor = "human", note?:
     touchAgent(actor);
   }
   emit("task.updated", actor, id, { before, after: task });
+  if (patch.status === "done" && before.status !== "done" && task.parent_id) maybeCompleteParent(task.parent_id);
   return task;
 }
 
+/** When every subtask is done, a parent waiting on them moves to review. */
+function maybeCompleteParent(parentId: number) {
+  const parent = getTaskRow(parentId);
+  if (!parent || parent.status === "done" || parent.status === "review" || parent.status === "in_progress") return;
+  const open = db.prepare("SELECT COUNT(*) AS n FROM tasks WHERE parent_id = ? AND status != 'done'").get(parentId) as { n: number };
+  if (open.n === 0) updateTask(parentId, { status: "review" }, "system", "all subtasks done");
+}
+
+/** Deletes a task and all its subtasks (recursively). */
 export function deleteTask(id: number, actor = "human") {
-  const r = db.prepare("DELETE FROM tasks WHERE id = ?").run(id);
-  if (!r.changes) throw new BoardError(`task ${id} not found`, 404);
-  emit("task.deleted", actor, id);
+  if (!getTaskRow(id)) throw new BoardError(`task ${id} not found`, 404);
+  const ids = (
+    db
+      .prepare(
+        `WITH RECURSIVE tree(id) AS (SELECT ? UNION ALL SELECT t.id FROM tasks t JOIN tree ON t.parent_id = tree.id)
+         SELECT id FROM tree`,
+      )
+      .all(id) as { id: number }[]
+  ).map((r) => r.id);
+  tx(() => {
+    for (const tid of ids.reverse()) db.prepare("DELETE FROM tasks WHERE id = ?").run(tid);
+  });
+  for (const tid of ids) emit("task.deleted", actor, tid);
+}
+
+/** All ids in the subtree of a task (itself included). */
+export function subtreeIds(id: number): number[] {
+  return (
+    db
+      .prepare(`WITH RECURSIVE tree(id) AS (SELECT ? UNION ALL SELECT t.id FROM tasks t JOIN tree ON t.parent_id = tree.id) SELECT id FROM tree`)
+      .all(id) as { id: number }[]
+  ).map((r) => r.id);
 }
 
 // ---------- claiming ----------
 
 const READY_SQL = `
-  t.status = 'todo'
+  t.status = ? AND t.claimed_by IS NULL
   AND NOT EXISTS (
     SELECT 1 FROM task_deps d JOIN tasks dt ON dt.id = d.depends_on
     WHERE d.task_id = t.id AND dt.status != 'done'
   )`;
 
+export interface ClaimOpts {
+  taskId?: number;
+  /** role of the agent: tasks assigned to the role are claimable too */
+  role?: string;
+  /** 'todo' → moves to in_progress; 'review' → stays in review, just claimed */
+  from?: "todo" | "review";
+  /** also claim tasks with no assignee (default true for manual claims) */
+  unassigned?: boolean;
+}
+
 /** Atomically claim a specific task, or the best ready one for this agent. */
-export function claimTask(agent: string, opts: { taskId?: number; role?: string } = {}): Task | null {
+export function claimTask(agent: string, opts: ClaimOpts = {}): Task | null {
   if (!agent) throw new BoardError("agent is required");
+  const from = opts.from ?? "todo";
+  const to = from === "todo" ? "in_progress" : "review";
+  const unassigned = opts.unassigned ?? true;
+  // reviews are picked regardless of who did the work
+  const who =
+    from === "review"
+      ? "1"
+      : `(t.assignee IN (?, ?)${unassigned ? " OR t.assignee IS NULL" : ""})`;
+  const whoArgs = from === "review" ? [] : [agent, opts.role ?? agent];
   const task = tx(() => {
     const leaseUntil = now() + LEASE_MS;
     let row: Task | undefined;
     if (opts.taskId != null) {
       row = db
         .prepare(
-          `UPDATE tasks AS t SET status = 'in_progress', claimed_by = ?, lease_until = ?, updated_at = ?
-           WHERE t.id = ? AND ${READY_SQL} AND (t.assignee IS NULL OR t.assignee IN (?, ?))
+          `UPDATE tasks AS t SET status = ?, claimed_by = ?, lease_until = ?, updated_at = ?
+           WHERE t.id = ? AND ${READY_SQL} AND ${from === "review" ? "1" : "(t.assignee IS NULL OR t.assignee IN (?, ?))"}
            RETURNING *`,
         )
-        .get(agent, leaseUntil, now(), opts.taskId, agent, opts.role ?? agent) as unknown as Task | undefined;
+        .get(to, agent, leaseUntil, now(), opts.taskId, from, ...whoArgs) as unknown as Task | undefined;
       if (!row) {
         const t = getTaskRow(opts.taskId);
         if (!t) throw new BoardError(`task ${opts.taskId} not found`, 404);
-        throw new BoardError(`task ${opts.taskId} is not claimable (status=${t.status}, assignee=${t.assignee ?? "-"}, or has unfinished deps)`, 409);
+        throw new BoardError(
+          `task ${opts.taskId} is not claimable (status=${t.status}, assignee=${t.assignee ?? "-"}, claimed_by=${t.claimed_by ?? "-"}, or has unfinished deps)`,
+          409,
+        );
       }
     } else {
       row = db
         .prepare(
-          `UPDATE tasks SET status = 'in_progress', claimed_by = ?, lease_until = ?, updated_at = ?
+          `UPDATE tasks SET status = ?, claimed_by = ?, lease_until = ?, updated_at = ?
            WHERE id = (
              SELECT t.id FROM tasks t
-             WHERE ${READY_SQL} AND (t.assignee IS NULL OR t.assignee IN (?, ?))
+             WHERE ${READY_SQL} AND ${who}
              ORDER BY (t.assignee IS NOT NULL) DESC, t.priority DESC, t.id ASC LIMIT 1
            )
            RETURNING *`,
         )
-        .get(agent, leaseUntil, now(), agent, opts.role ?? agent) as unknown as Task | undefined;
+        .get(to, agent, leaseUntil, now(), from, ...whoArgs) as unknown as Task | undefined;
     }
     if (row) {
       db.prepare("INSERT INTO messages (task_id, author, kind, body, created_at) VALUES (?, ?, 'status', ?, ?)").run(
         row.id,
         agent,
-        `todo → in_progress (claimed by ${agent})`,
+        from === "todo" ? `todo → in_progress (claimed by ${agent})` : `review claimed by ${agent}`,
         now(),
       );
     }
@@ -325,9 +430,38 @@ export function claimTask(agent: string, opts: { taskId?: number; role?: string 
   return task;
 }
 
+/** Give up a claim without finishing: back to the status it was claimed from. */
+export function releaseTask(taskId: number, agent: string, note: string, opts: { countAttempt?: boolean; maxAttempts?: number } = {}) {
+  const t = getTaskRow(taskId);
+  if (!t || t.claimed_by !== agent) return;
+  const attempts = t.attempts + (opts.countAttempt ? 1 : 0);
+  const giveUp = opts.maxAttempts != null && attempts >= opts.maxAttempts;
+  const back: Status = giveUp ? "blocked" : t.status === "in_progress" ? "todo" : t.status;
+  tx(() => {
+    db.prepare("UPDATE tasks SET status = ?, claimed_by = NULL, lease_until = NULL, attempts = ?, updated_at = ? WHERE id = ?").run(
+      back,
+      attempts,
+      now(),
+      taskId,
+    );
+    db.prepare("INSERT INTO messages (task_id, author, kind, body, created_at) VALUES (?, 'system', 'system', ?, ?)").run(
+      taskId,
+      `${note} → ${back}${giveUp ? ` (gave up after ${attempts} attempts)` : ""}`,
+      now(),
+    );
+  });
+  touchAgent(agent, { status: "idle", current_task: null });
+  emit("task.released", "system", taskId, { agent, status: back });
+}
+
+export function setAgentStatus(name: string, status: string, current_task: number | null) {
+  touchAgent(name, { status, current_task });
+  emit("agent.updated", name, current_task, { status });
+}
+
 export function heartbeat(taskId: number, agent: string): Task {
   const row = db
-    .prepare("UPDATE tasks SET lease_until = ? WHERE id = ? AND claimed_by = ? AND status = 'in_progress' RETURNING *")
+    .prepare("UPDATE tasks SET lease_until = ? WHERE id = ? AND claimed_by = ? RETURNING *")
     .get(now() + LEASE_MS, taskId, agent) as unknown as Task | undefined;
   if (!row) throw new BoardError(`task ${taskId} is not claimed by ${agent}`, 409);
   touchAgent(agent, { status: "working", current_task: taskId });
@@ -338,15 +472,16 @@ export function heartbeat(taskId: number, agent: string): Task {
 export function reapExpiredLeases(): number {
   const rows = db
     .prepare(
-      `UPDATE tasks SET status = 'todo', claimed_by = NULL, lease_until = NULL, updated_at = ?
-       WHERE status = 'in_progress' AND lease_until IS NOT NULL AND lease_until < ?
+      `UPDATE tasks SET status = CASE WHEN status = 'in_progress' THEN 'todo' ELSE status END,
+         claimed_by = NULL, lease_until = NULL, updated_at = ?
+       WHERE claimed_by IS NOT NULL AND lease_until IS NOT NULL AND lease_until < ?
        RETURNING id`,
     )
     .all(now(), now()) as { id: number }[];
   for (const r of rows) {
     db.prepare("INSERT INTO messages (task_id, author, kind, body, created_at) VALUES (?, 'system', 'system', ?, ?)").run(
       r.id,
-      "lease expired → back to todo",
+      "lease expired → claim released",
       now(),
     );
     emit("task.lease_expired", "system", r.id);
@@ -364,9 +499,27 @@ export function addMessage(taskId: number, author: string, body: string): Messag
     .get(taskId, author, body.trim(), now()) as unknown as Message;
   db.prepare("UPDATE tasks SET updated_at = ? WHERE id = ?").run(now(), taskId);
   touchAgent(author);
-  const mentions = [...body.matchAll(/@([\w-]+)/g)].map((m) => m[1]);
+  const mentions = [...new Set([...body.matchAll(/@([\w-]+)/g)].map((m) => m[1]))].filter((m) => m !== author);
+  for (const agent of mentions) {
+    db.prepare("INSERT INTO wakeups (agent, task_id, message_id, created_at) VALUES (?, ?, ?, ?)").run(agent, taskId, r.id, now());
+  }
   emit("message.created", author, taskId, { ...r, mentions });
   return r;
+}
+
+export function nextWakeup(agent: string) {
+  return db
+    .prepare("SELECT * FROM wakeups WHERE agent = ? AND status = 'pending' ORDER BY id LIMIT 1")
+    .get(agent) as { id: number; agent: string; task_id: number; message_id: number } | undefined;
+}
+
+/** Mark every pending wakeup of this agent on this task as handled (one run answers them all). */
+export function consumeWakeups(agent: string, taskId: number) {
+  db.prepare("UPDATE wakeups SET status = 'done' WHERE agent = ? AND task_id = ? AND status = 'pending'").run(agent, taskId);
+}
+
+export function getMessage(id: number) {
+  return db.prepare("SELECT * FROM messages WHERE id = ?").get(id) as unknown as Message | undefined;
 }
 
 /** Messages that mention an agent, newest first. */
@@ -391,4 +544,70 @@ export function listEvents(sinceId = 0, limit = 200): BoardEvent[] {
     ...e,
     payload: JSON.parse(e.payload),
   }));
+}
+
+// ---------- runs ----------
+
+export function createRun(r: { task_id: number; agent: string; kind: Run["kind"]; workdir: string; log_path: string; session_id: string }): Run {
+  const run = db
+    .prepare(
+      "INSERT INTO runs (task_id, agent, kind, workdir, log_path, session_id, started_at) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING *",
+    )
+    .get(r.task_id, r.agent, r.kind, r.workdir, r.log_path, r.session_id, now()) as unknown as Run;
+  emit("run.started", r.agent, r.task_id, run);
+  return run;
+}
+
+export function updateRun(id: number, patch: Partial<Pick<Run, "pid" | "status" | "cost_usd" | "exit_code" | "summary">>) {
+  const keys = Object.keys(patch) as (keyof typeof patch)[];
+  if (!keys.length) return;
+  const ending = patch.status && patch.status !== "running";
+  db.prepare(`UPDATE runs SET ${keys.map((k) => `${k} = ?`).join(", ")}${ending ? ", ended_at = ?" : ""} WHERE id = ?`).run(
+    ...keys.map((k) => (patch[k] ?? null) as string | number | null),
+    ...(ending ? [now()] : []),
+    id,
+  );
+  const run = getRun(id);
+  if (!run) return;
+  if (ending) emit("run.ended", run.agent, run.task_id, run);
+  return run;
+}
+
+export function getRun(id: number) {
+  return db.prepare("SELECT * FROM runs WHERE id = ?").get(id) as unknown as Run | undefined;
+}
+
+export function listRuns(filter: { task_id?: number; status?: string } = {}) {
+  const where: string[] = [];
+  const args: (string | number)[] = [];
+  if (filter.task_id != null) (where.push("task_id = ?"), args.push(filter.task_id));
+  if (filter.status) (where.push("status = ?"), args.push(filter.status));
+  return db
+    .prepare(`SELECT * FROM runs ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY id DESC LIMIT 200`)
+    .all(...args) as unknown as Run[];
+}
+
+/** Runs left 'running' by a previous server process. */
+export function failOrphanRuns() {
+  const rows = db.prepare("UPDATE runs SET status = 'failed', summary = 'server restarted', ended_at = ? WHERE status = 'running' RETURNING *").all(now()) as unknown as Run[];
+  return rows;
+}
+
+export function spentToday(): number {
+  const start = new Date();
+  start.setHours(0, 0, 0, 0);
+  const r = db.prepare("SELECT COALESCE(SUM(cost_usd), 0) AS s FROM runs WHERE started_at >= ?").get(start.getTime()) as { s: number };
+  return r.s;
+}
+
+// ---------- settings ----------
+
+export function getSetting<T>(key: string, fallback: T): T {
+  const r = db.prepare("SELECT value FROM settings WHERE key = ?").get(key) as { value: string } | undefined;
+  return r ? (JSON.parse(r.value) as T) : fallback;
+}
+
+export function setSetting(key: string, value: unknown) {
+  db.prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(key, JSON.stringify(value));
+  emit("settings.updated", "human", null, { key, value });
 }

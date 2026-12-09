@@ -1,7 +1,12 @@
 import { Hono } from "hono";
 import { serve } from "@hono/node-server";
+import { serveStatic } from "@hono/node-server/serve-static";
 import { streamSSE } from "hono/streaming";
+import { existsSync } from "node:fs";
+import { join, relative, resolve } from "node:path";
 import * as board from "./db.ts";
+import { handleMcp } from "./mcp.ts";
+import * as runner from "./runner.ts";
 
 const app = new Hono();
 
@@ -11,6 +16,13 @@ app.onError((err, c) => {
   return c.json({ error: err.message }, code as 400);
 });
 
+// only accept requests addressed to localhost (blocks DNS-rebinding from web pages)
+app.use("*", async (c, next) => {
+  const host = (c.req.header("host") ?? "").replace(/:\d+$/, "");
+  if (!["localhost", "127.0.0.1", "[::1]"].includes(host)) return c.text("forbidden host", 403);
+  await next();
+});
+
 const actor = (c: { req: { header: (k: string) => string | undefined } }) => c.req.header("x-actor") ?? "human";
 const id = (s: string) => {
   const n = Number(s);
@@ -18,6 +30,10 @@ const id = (s: string) => {
   return n;
 };
 
+// ---------- MCP (agents) ----------
+app.all("/mcp", (c) => handleMcp(c.req.raw));
+
+// ---------- board ----------
 app.get("/api/health", (c) => c.json({ ok: true }));
 
 app.get("/api/tasks", (c) =>
@@ -36,7 +52,10 @@ app.patch("/api/tasks/:id", async (c) => {
   return c.json(board.updateTask(id(c.req.param("id")), patch, actor(c), note));
 });
 app.delete("/api/tasks/:id", (c) => {
-  board.deleteTask(id(c.req.param("id")), actor(c));
+  const taskId = id(c.req.param("id"));
+  const doomed = new Set(board.subtreeIds(taskId));
+  for (const r of runner.liveRuns()) if (doomed.has(r.task_id)) runner.killRun(r.id);
+  board.deleteTask(taskId, actor(c));
   return c.body(null, 204);
 });
 app.post("/api/tasks/:id/messages", async (c) => {
@@ -46,16 +65,58 @@ app.post("/api/tasks/:id/messages", async (c) => {
 app.post("/api/tasks/:id/heartbeat", (c) => c.json(board.heartbeat(id(c.req.param("id")), actor(c))));
 
 app.post("/api/claim", async (c) => {
-  const { taskId, role } = await c.req.json<any>().catch(() => ({}));
-  const task = board.claimTask(actor(c), { taskId, role });
+  const { taskId, role, from } = await c.req.json<any>().catch(() => ({}));
+  const task = board.claimTask(actor(c), { taskId, role, from });
   return c.json({ task });
 });
 
 app.get("/api/inbox/:agent", (c) => c.json(board.inbox(c.req.param("agent"), Number(c.req.query("since") ?? 0))));
-app.get("/api/agents", (c) => c.json(board.listAgents()));
 app.get("/api/events", (c) => c.json(board.listEvents(Number(c.req.query("since") ?? 0))));
 
-// live stream for the UI
+app.get("/api/agents", (c) => {
+  const state = new Map((board.listAgents() as any[]).map((a) => [a.name, a]));
+  const configured = runner.getAgents().map(({ prompt, file, ...cfg }) => ({
+    ...cfg,
+    file: relative(process.cwd(), file),
+    status: state.get(cfg.name)?.status ?? "idle",
+    current_task: state.get(cfg.name)?.current_task ?? null,
+    last_seen: state.get(cfg.name)?.last_seen ?? null,
+    configured: true,
+  }));
+  const others = [...state.values()].filter((a) => !configured.some((c) => c.name === a.name)).map((a) => ({ ...a, configured: false }));
+  return c.json([...configured, ...others]);
+});
+
+// ---------- runner ----------
+app.get("/api/runner", (c) => c.json({ ...runner.getSettings(), spent_today: board.spentToday(), running: runner.liveRuns() }));
+app.patch("/api/runner", async (c) => {
+  const patch = await c.req.json<any>();
+  const next = runner.setSettings({
+    ...(patch.enabled != null && { enabled: !!patch.enabled }),
+    ...(patch.concurrency != null && { concurrency: Math.max(1, Math.min(8, Number(patch.concurrency))) }),
+    ...(patch.daily_budget_usd != null && { daily_budget_usd: Math.max(0, Number(patch.daily_budget_usd)) }),
+  });
+  return c.json(next);
+});
+app.post("/api/runner/stop-all", (c) => {
+  runner.setSettings({ enabled: false });
+  runner.killAll();
+  return c.json({ ok: true });
+});
+app.get("/api/runs", (c) =>
+  c.json(board.listRuns({ task_id: c.req.query("task") ? id(c.req.query("task")!) : undefined, status: c.req.query("status") })),
+);
+app.get("/api/runs/:id/log", (c) => {
+  const run = board.getRun(id(c.req.param("id")));
+  if (!run) throw new board.BoardError("run not found", 404);
+  return c.json(runner.readRunLog(run));
+});
+app.post("/api/runs/:id/kill", (c) => {
+  runner.killRun(id(c.req.param("id")));
+  return c.json({ ok: true });
+});
+
+// ---------- live stream for the UI ----------
 app.get("/api/stream", (c) =>
   streamSSE(c, async (stream) => {
     const send = (ev: board.BoardEvent) => stream.writeSSE({ event: ev.type, data: JSON.stringify(ev), id: String(ev.id) });
@@ -67,7 +128,18 @@ app.get("/api/stream", (c) =>
   }),
 );
 
-setInterval(() => board.reapExpiredLeases(), 30_000);
+// ---------- UI (built by `npm run build`) ----------
+const dist = resolve(import.meta.dirname, "../web/dist");
+if (existsSync(dist)) {
+  const root = relative(process.cwd(), dist) || ".";
+  app.use("/*", serveStatic({ root }));
+  app.get("*", serveStatic({ path: join(root, "index.html") }));
+} else {
+  app.get("/", (c) => c.text("UI not built: run `npm run build` (or `npm run dev` and open http://localhost:5173)"));
+}
 
 const port = Number(process.env.PORT ?? 7777);
-serve({ fetch: app.fetch, port, hostname: "127.0.0.1" }, () => console.log(`agent-board on http://localhost:${port}`));
+serve({ fetch: app.fetch, port, hostname: "127.0.0.1" }, () => {
+  console.log(`agent-board on http://localhost:${port}`);
+  runner.startRunner(port);
+});

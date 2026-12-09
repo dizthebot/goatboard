@@ -1,0 +1,143 @@
+export const STATUSES = ["backlog", "todo", "in_progress", "review", "blocked", "done"] as const;
+export type Status = (typeof STATUSES)[number];
+
+export const STATUS_LABEL: Record<Status, string> = {
+  backlog: "Backlog",
+  todo: "To do",
+  in_progress: "In progress",
+  review: "Review",
+  blocked: "Blocked",
+  done: "Done",
+};
+
+export interface Task {
+  id: number;
+  title: string;
+  description: string;
+  status: Status;
+  assignee: string | null;
+  parent_id: number | null;
+  priority: number;
+  workdir: string | null;
+  claimed_by: string | null;
+  lease_until: number | null;
+  created_by: string;
+  attempts: number;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface Message {
+  id: number;
+  task_id: number;
+  author: string;
+  kind: "comment" | "status" | "system";
+  body: string;
+  created_at: number;
+}
+
+export interface TaskDetail extends Task {
+  depends_on: number[];
+  subtasks: Task[];
+  messages: Message[];
+}
+
+export interface Agent {
+  name: string;
+  role?: string;
+  picks?: "todo" | "review";
+  unassigned?: boolean;
+  model?: string;
+  enabled?: boolean;
+  status: string;
+  current_task: number | null;
+  last_seen: number | null;
+  configured: boolean;
+  file?: string;
+}
+
+export interface Run {
+  id: number;
+  task_id: number;
+  agent: string;
+  kind: "work" | "review" | "mention";
+  status: "running" | "done" | "failed" | "killed" | "timeout";
+  pid: number | null;
+  workdir: string | null;
+  cost_usd: number | null;
+  exit_code: number | null;
+  summary: string | null;
+  started_at: number;
+  ended_at: number | null;
+}
+
+export interface RunnerState {
+  enabled: boolean;
+  concurrency: number;
+  daily_budget_usd: number;
+  spent_today: number;
+  running: Run[];
+}
+
+export interface LogLine {
+  kind: "init" | "text" | "tool" | "result" | "error" | "stderr";
+  text: string;
+}
+
+export interface BoardEvent {
+  id: number;
+  type: string;
+  task_id: number | null;
+  actor: string;
+  payload: any;
+  created_at: number;
+}
+
+export interface InboxItem extends Message {
+  task_title: string;
+  task_status: Status;
+}
+
+async function req<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const res = await fetch(path, {
+    method,
+    headers: { "content-type": "application/json", "x-actor": "human" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (res.status === 204) return undefined as T;
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error ?? res.statusText);
+  return data as T;
+}
+
+export const api = {
+  tasks: () => req<Task[]>("GET", "/api/tasks"),
+  task: (id: number) => req<TaskDetail>("GET", `/api/tasks/${id}`),
+  createTask: (t: Partial<Task> & { title: string; depends_on?: number[] }) => req<Task>("POST", "/api/tasks", t),
+  updateTask: (id: number, patch: Partial<Task> & { note?: string }) => req<Task>("PATCH", `/api/tasks/${id}`, patch),
+  deleteTask: (id: number) => req<void>("DELETE", `/api/tasks/${id}`),
+  comment: (id: number, body: string) => req<Message>("POST", `/api/tasks/${id}/messages`, { body }),
+  agents: () => req<Agent[]>("GET", "/api/agents"),
+  runner: () => req<RunnerState>("GET", "/api/runner"),
+  setRunner: (p: Partial<RunnerState>) => req<RunnerState>("PATCH", "/api/runner", p),
+  stopAll: () => req<void>("POST", "/api/runner/stop-all"),
+  runs: (taskId: number) => req<Run[]>("GET", `/api/runs?task=${taskId}`),
+  runLog: (id: number) => req<LogLine[]>("GET", `/api/runs/${id}/log`),
+  killRun: (id: number) => req<void>("POST", `/api/runs/${id}/kill`),
+  events: () => req<BoardEvent[]>("GET", "/api/events"),
+  inbox: (agent: string) => req<InboxItem[]>("GET", `/api/inbox/${agent}`),
+};
+
+export const ago = (ts: number | null) => {
+  if (!ts) return "—";
+  const s = Math.round((Date.now() - ts) / 1000);
+  if (s < 60) return `${s}s`;
+  if (s < 3600) return `${Math.floor(s / 60)}m`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h`;
+  return `${Math.floor(s / 86400)}d`;
+};
+
+export const duration = (a: number, b: number | null) => {
+  const s = Math.round(((b ?? Date.now()) - a) / 1000);
+  return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`;
+};

@@ -3,10 +3,13 @@
   "version": "1.0.0",
   "description": "",
   "scripts": {
-    "dev": "node --watch src/server.ts",
-    "start": "node src/server.ts",
+    "dev": "concurrently -k -n api,ui -c blue,magenta \"node --watch-path=src --watch-preserve-output src/server.ts\" \"npm --prefix web run dev\"",
+    "start": "npm run build && node src/server.ts",
+    "serve": "node src/server.ts",
+    "build": "npm --prefix web run build",
     "board": "node src/cli.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit && cd web && npx tsc -b",
+    "postinstall": "npm --prefix web install"
   },
   "keywords": [],
   "author": "",
@@ -14,10 +17,13 @@
   "type": "module",
   "dependencies": {
     "@hono/node-server": "^2.1.11",
-    "hono": "^5.0.0"
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "hono": "^5.0.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
+    "concurrently": "^10.1.0",
     "typescript": "^7.0.2"
   },
   "private": true,
