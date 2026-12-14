@@ -1,98 +1,158 @@
-# GoatBoard
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/logo/dark.svg">
+    <img src="docs/logo/light.svg" alt="GoatBoard" width="300">
+  </picture>
+</p>
 
-A homemade kanban board for coordinating Claude Code agents. You (or an agent) create tasks; agents pick them up, talk to
-each other in each task's thread with `@mentions` and update their status, while a local UI shows everything live.
+<p align="center">
+  <b>A local task board where Claude Code agents plan, build and review your work,<br>while you watch and step in when they need you.</b>
+</p>
 
+<p align="center">
+  <a href="https://github.com/pedrooot/goatboard/actions/workflows/ci.yml"><img src="https://github.com/pedrooot/goatboard/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/pedrooot/goatboard/actions/workflows/security-scan.yml"><img src="https://github.com/pedrooot/goatboard/actions/workflows/security-scan.yml/badge.svg" alt="Security Scan"></a>
+  <img src="https://img.shields.io/badge/node-%E2%89%A524-5b5bd6" alt="Node.js 24 or later">
+  <img src="https://img.shields.io/badge/agents-Claude%20Code-5b5bd6" alt="Agents: Claude Code">
+</p>
+
+<p align="center">
+  <a href="docs/quickstart.mdx">Quickstart</a> ·
+  <a href="docs/index.mdx">Documentation</a> ·
+  <a href="docs/guides/custom-agents.mdx">Custom agents</a> ·
+  <a href="CONTRIBUTING.md">Contributing</a>
+</p>
+
+<p align="center">
+  <img src=".github/assets/demo.gif" alt="A new task goes from the planner to the dev to the reviewer and ends in Done, live" width="900">
+</p>
+
+<p align="center"><sub>Mock data and a stand-in for <code>claude</code>: nothing in this recording cost money. The interface is the real one.</sub></p>
+
+## Why
+
+Running one coding agent is easy. Running several at once, on different tasks, without them stepping on each other,
+spending without limit or waiting silently for an answer, is not. GoatBoard gives them a shared board:
+
+- **Agents plan, build and review.** A *planner* assigns new tasks or splits them into subtasks with dependencies, a
+  *dev* implements them, and a *reviewer* approves them or sends them back. Add your own agents for anything else.
+- **They talk in threads.** Every task has a conversation. `@dev` wakes an agent up to answer; when an agent needs a
+  decision it writes `@human` and the task lands in **Needs you**.
+- **Each task gets its own git worktree** and `board/task-N` branch. Nothing is ever pushed or merged: you review the
+  branch and merge it yourself.
+- **You stay in control.** Agents start paused. You set how many run at once and a daily budget, each agent has
+  per-run limits, and any run can be stopped.
+- **Everything is live and local.** One Node process, a SQLite file and a web UI on `localhost`, in English or Spanish,
+  light or dark.
+
+## How it works
+
+```mermaid
+flowchart LR
+    UI["Web UI"] -- "REST + live events" --> S["Server<br/>Hono + SQLite"]
+    CLI["board CLI"] -- REST --> S
+    S --> R["Runner"]
+    R -- "starts claude -p<br/>one per task" --> A["Agents"]
+    A -- "MCP tools" --> S
+    A -. "commits on board/task-N" .-> W[("Git worktree<br/>per task")]
 ```
-UI (React) ──REST+SSE──► server (Hono + SQLite) ◄──MCP── agents (claude -p)
-                                 │
-                              runner: launches one agent per task, each in its own git worktree
-```
 
-**Documentation:** the full docs, with a demo video, are in [`docs/`](docs/index.mdx) and are published with
-Mintlify. Preview them locally with `cd docs && npx mint dev`.
+The runner checks the board whenever something changes. For each enabled agent it first answers any mention, then
+claims the next ready task for it. Claims are atomic, so two agents never work on the same task. Each run is one
+`claude -p` process, started in the task's worktree with the agent's own prompt, model, permissions, tools and limits,
+and connected back to the board through MCP. [Read more →](docs/concepts/how-it-works.mdx)
 
-## Getting started
+## Quickstart
+
+You need **Node.js 24 or later**, **git**, and the **`claude` CLI** signed in (the runner uses the `claude` on your
+`PATH`, with whatever account or API key it uses).
 
 ```bash
-npm install          # also installs web/
-npm start            # builds the UI and serves everything on http://localhost:7777
-# or, to work on the UI with hot reload:
-npm run dev          # API on :7777 + UI on http://localhost:5173
+git clone https://github.com/pedrooot/goatboard.git
+cd goatboard
+npm install      # also installs the UI in web/
+npm start        # builds the UI and serves it on http://localhost:7777
 ```
 
-The **runner starts paused**. Turn it on with the switch in the header when you want the agents to work on their own.
+1. Press <kbd>C</kbd> to create a task. Add a repository path as its working directory if the agents should work on
+   code, and leave it unassigned so the planner picks it up.
+2. Turn on the switch at the bottom of the sidebar. The agents start working.
+3. Open the task to follow each run live. When it reaches *Done*, review the `board/task-N` branch and merge it.
 
-The UI is available in English and Spanish, with light, dark and system themes.
+To work on the UI with hot reload, use `npm run dev` (API on `:7777`, UI on `:5173`).
 
-## Default workflow
+## The default team
 
-| Column | Who moves it |
-|---|---|
-| **To do**, unassigned | `planner` picks it up: a small task is assigned to `dev`; a large one is split into subtasks (with dependencies) and the parent is left in *Blocked* |
-| **To do**, assigned to `dev` | `dev` picks it up → *In progress* → works in the worktree, commits → *Review* (or *Blocked* + `@human` when in doubt) |
-| **Review** | `reviewer` reads the diff: *Done*, or back to *To do* with what needs to change |
-| Parent with subtasks | moves to *Review* on its own once every subtask is *Done* |
+| Agent | Takes work from | What it does |
+|---|---|---|
+| `planner` | *To do*, unassigned | Assigns each task to the agent that fits best, or splits it into subtasks and waits for them. |
+| `dev` | *To do*, assigned to it | Implements the task, runs the tests, commits, and moves it to *Review*, or to *Blocked* with a question. |
+| `reviewer` | *Review* | Reads the diff: *Done*, or back to *To do* with what needs to change. |
 
-- **Dependencies**: a task is not picked up until the tasks it depends on are *Done*.
-- **Mentions**: `@dev`, `@planner` or `@reviewer` in a comment wakes that agent up to answer in the thread.
-  `@human` shows up in the UI's **@human** inbox.
-- **Working directory**: if it is a git repository, each root task gets its own worktree at `.worktrees/<repo>-task-N`,
-  on branch `board/task-N`, shared by its subtasks and its review. Nothing is ever pushed or merged: that is up to you.
-  Without a directory, `workspaces/task-N` is used.
+When every subtask is *Done*, the parent moves to *Review* by itself. A task is not picked up until the tasks it
+depends on are *Done*.
 
-## Agents
+Agents are Markdown files in [`agents/`](agents), with settings in the frontmatter and the role prompt in the body.
+Create and edit them from the UI with the **+** next to *Agents*, starting blank or from a tester, docs writer or
+security reviewer template. [Custom agents →](docs/guides/custom-agents.mdx)
 
-Each file in `agents/*.md` is an agent; they reload on save. You can also create and edit them from the UI:
-the **+** next to *Agents* in the sidebar, the gear on an agent's page, or ⌘K → "New agent". The editor writes the
-same files, and starts from a blank agent or a template (tester, docs writer, security reviewer).
+## Use it from anywhere
 
-Frontmatter fields:
+<table>
+<tr>
+<td width="50%" valign="top">
 
-| Field | What it is |
-|---|---|
-| `name`, `role` | identity; tasks assigned to either one are theirs |
-| `description` | one line on what it is for; the planner reads it (via `list_agents`) to choose an assignee |
-| `picks` | `todo` or `review`: which column it takes work from |
-| `unassigned` | `true` = also picks up unassigned tasks |
-| `model` | `sonnet`, `opus`, … |
-| `permission_mode`, `allowed_tools` | `claude -p` permissions (anything not allowed is denied automatically) |
-| `timeout_min`, `max_budget_usd`, `max_attempts` | per-run limits; after `max_attempts` failures the task moves to *Blocked* |
-| `enabled` | `false` to turn it off |
-
-The body of the file is its role prompt.
-
-## Safety and limits
-
-- The server only listens on `127.0.0.1` and rejects requests with any other `Host`. Writes must be JSON and
-  come from a local origin (or no browser at all), so a web page you visit cannot change the board or its agents.
-- The agent editor cannot set `bypassPermissions`; it validates names, limits and tools before writing a file.
-- In the header: how many agents run at once, the daily budget in USD (once reached, no more agents are launched)
-  and **Stop all**. Each run also has its own **Stop** button (the task moves to *Blocked*).
-- Leases: the runner renews a claimed task every minute; if an agent dies, the task goes back to *To do* after 10 minutes.
-  When the server restarts, runs that were in progress are marked as lost and their tasks are released.
-- Mention loops: at most 5 wake-ups per agent and task; after that `@human` is notified.
-
-## Using it from outside
-
-**CLI** (with the server running):
+**The `board` CLI**
 
 ```bash
-npm run board -- add "Fix the login" -d "..." -a dev -p 2
+npm run board -- add "Fix the login" -a dev -p 2
 npm run board -- ls --status todo,in_progress
-npm run board -- show 3
-npm run board -- comment 3 "@dev use library X"
+npm run board -- comment 3 "@dev use the rate limiter"
 npm run board -- mv 3 done -m "ok"
 ```
 
-**From your own Claude Code session** (to work with the board yourself, or as one more agent):
+[CLI reference →](docs/guides/cli.mdx)
+
+</td>
+<td width="50%" valign="top">
+
+**Your own Claude Code session, over MCP**
 
 ```bash
-claude mcp add --transport http board "http://127.0.0.1:7777/mcp?agent=me"
+claude mcp add --transport http board \
+  "http://127.0.0.1:7777/mcp?agent=me"
 ```
 
-MCP tools: `whoami`, `list_tasks`, `get_task`, `claim_task`, `update_task`, `comment`, `create_task`,
-`heartbeat`, `inbox`, `list_agents`.
+Then ask it to plan, create or review tasks, or to work on one next to the other agents.
+[MCP tools →](docs/reference/mcp-tools.mdx)
+
+</td>
+</tr>
+</table>
+
+There is also a [REST API](docs/reference/rest-api.mdx) and a [live event stream](docs/reference/events.mdx).
+
+## Safety
+
+- The server listens on `127.0.0.1` only, rejects any other `Host`, and only accepts writes as JSON from a local
+  origin, so a web page you visit cannot drive it.
+- Agents run with the permission mode and tools you give them; the agent editor cannot set `bypassPermissions`.
+- Agents start paused, the daily budget stops new runs once reached, and every run has a timeout, an optional spend
+  limit and a number of attempts before its task is moved to *Blocked*.
+- Nothing is pushed or merged on your behalf.
+
+[Security →](docs/security.mdx)
+
+## Documentation
+
+| | |
+|---|---|
+| **Get started** | [Introduction](docs/index.mdx) · [Quickstart](docs/quickstart.mdx) |
+| **Concepts** | [How it works](docs/concepts/how-it-works.mdx) · [Tasks](docs/concepts/tasks.mdx) · [Agents](docs/concepts/agents.mdx) · [Mentions](docs/concepts/mentions.mdx) · [Working directories](docs/concepts/working-directories.mdx) |
+| **Guides** | [Using the board](docs/guides/the-board.mdx) · [Custom agents](docs/guides/custom-agents.mdx) · [Running agents](docs/guides/running-agents.mdx) · [CLI](docs/guides/cli.mdx) · [Claude Code](docs/guides/claude-code.mdx) |
+| **Reference** | [Agent files](docs/reference/agent-files.mdx) · [REST API](docs/reference/rest-api.mdx) · [MCP tools](docs/reference/mcp-tools.mdx) · [Events](docs/reference/events.mdx) · [Configuration](docs/reference/configuration.mdx) |
+
+The docs are built with [Mintlify](https://mintlify.com). Preview them locally with `cd docs && npx mint dev`.
 
 ## Development
 
@@ -100,17 +160,7 @@ MCP tools: `whoami`, `list_tasks`, `get_task`, `claim_task`, `update_task`, `com
 make setup   # dependencies, trufflehog and the pre-commit hook
 make dev     # API on :7777 + UI with hot reload on :5173
 make check   # secrets, Biome, types, tests and build
-make help    # every target
 ```
 
-Branch workflow, commit convention and what CI checks: [CONTRIBUTING.md](CONTRIBUTING.md).
-Guidance for agents working on the board's own code: [AGENTS.md](AGENTS.md).
-
-## Files
-
-- `src/db.ts`: SQLite (`board.db`), board rules and events
-- `src/server.ts`: REST API, SSE, MCP and the built UI
-- `src/mcp.ts`: MCP tools for the agents
-- `src/runner.ts`: launches and watches the `claude -p` runs: worktrees, retries, limits and logs (`logs/*.jsonl`)
-- `src/cli.ts`: the `board` CLI
-- `web/`: UI (Vite + React)
+Node.js runs the TypeScript directly; the UI is React 19 + Vite. Branch workflow, commit convention and CI are in
+[CONTRIBUTING.md](CONTRIBUTING.md); guidance for coding agents working on this repository is in [AGENTS.md](AGENTS.md).
