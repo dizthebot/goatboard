@@ -28,12 +28,26 @@ Every status change is recorded in the task's thread as `old → new`, with the 
 | **Title** | Required. |
 | **Description** | Context, acceptance criteria, how to verify it. Agents receive it in their prompt. |
 | **Assignee** | An agent name or role. Empty means unassigned: an agent that also takes unassigned tasks (the planner, by default) will pick it up. |
+| **Type** | `task` (default), `feature`, `bug` or `epic`. See [Types](#types). |
 | **Priority** | An integer. The UI offers 0 *No priority*, 1 *Low*, 2 *Medium* and 3 *Urgent*. Higher goes first. |
 | **Working directory** | Where agents work: a git repository, a plain folder or nothing. Subtasks use their top-level task's directory. See [Working directories](/concepts/working-directories). |
 | **Parent** | Makes it a subtask. |
 | **Depends on** | Tasks that must be *Done* before this one can start. |
 | **Claimed by** | The agent working on it right now, with the time its claim expires. |
 | **Attempts** | How many runs ended without the agent moving the task on. |
+
+## Types
+
+Every task has a type, shown as an icon next to its number and editable from the task panel, the new task form, the
+CLI (`-t`) and MCP (`type`):
+
+- **Task**: regular work.
+- **Feature**: something new for users.
+- **Bug**: something broken. A work run is told to reproduce it, fix the root cause and add a test that fails without
+  the fix; a review run is told to check that.
+- **Epic**: a large goal that groups subtasks. An epic with subtasks is never claimed from *To do*: its subtasks are
+  the work, and it moves to *Review* once they are all *Done*. An epic without subtasks can be claimed, and its work run
+  is told to break it down. The planner marks the parents it splits as epics.
 
 ## Subtasks
 

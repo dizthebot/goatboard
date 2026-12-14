@@ -143,7 +143,7 @@ function thread(taskId: number, last = 30) {
 
 function describe(taskId: number) {
   const t = board.getTask(taskId);
-  const lines = [`Task #${t.id}: ${t.title}`, `status: ${t.status} · assignee: ${t.assignee ?? "-"} · priority: ${t.priority}`];
+  const lines = [`Task #${t.id}: ${t.title}`, `type: ${t.type} · status: ${t.status} · assignee: ${t.assignee ?? "-"} · priority: ${t.priority}`];
   if (t.parent_id) lines.push(`parent: #${t.parent_id} ${(board.getTask(t.parent_id) as board.Task).title}`);
   if (t.depends_on.length) lines.push(`depends on: ${t.depends_on.map((d) => `#${d}`).join(", ")}`);
   if (t.subtasks.length) lines.push(`subtasks: ${t.subtasks.map((s) => `#${s.id} [${s.status}] ${s.title}`).join("; ")}`);
@@ -153,12 +153,25 @@ function describe(taskId: number) {
   return lines.join("\n");
 }
 
+/** Extra instructions for the kind of task, for work and review runs. */
+function typeNotes(kind: board.Run["kind"], type: board.TaskType) {
+  if (type === "bug" && kind === "work")
+    return "\nThis task is a bug. Reproduce it first, fix the root cause rather than the symptom, and add a test that fails without the fix. Say in your note how you reproduced it.";
+  if (type === "bug" && kind === "review")
+    return "\nThis task is a bug. Check that the fix addresses the root cause and that a test covers it (it should fail without the fix).";
+  if (type === "epic" && kind === "work")
+    return '\nThis task is an epic: a goal that groups subtasks. Break it down with board.create_task (parent_id = this task) instead of implementing it in one go, then set it to "blocked" with the note "waiting for subtasks".';
+  if (type === "epic" && kind === "review")
+    return "\nThis task is an epic whose subtasks are all done. Review that, together, they achieve its goal.";
+  return "";
+}
+
 function buildPrompt(kind: board.Run["kind"], agent: AgentConfig, taskId: number, workdir: string, wakeMsg?: board.Message) {
   const common = `You are agent "${agent.name}" (role: ${agent.role}) on a shared task board, reachable through the "board" MCP tools.
 Your working directory is ${workdir}. Only modify files inside it.
 
 ${describe(taskId)}
-`;
+${typeNotes(kind, (board.getTask(taskId) as board.Task).type)}`;
   if (kind === "work")
     return `${common}
 You have already claimed task #${taskId} (it is in_progress and assigned to you).

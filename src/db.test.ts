@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, beforeEach, describe, test } from "node:test";
-import type { BoardEvent, Status } from "./db.ts";
+import type { BoardEvent, Status, TaskType } from "./db.ts";
 
 // db.ts opens its database on import: point it at a throwaway file first.
 const dir = mkdtempSync(join(tmpdir(), "agent-board-test-"));
@@ -141,6 +141,55 @@ describe("subtasks", () => {
     assert.equal(board.getTask(parent.id).status, "blocked");
     board.updateTask(b.id, { status: "done" }, "dev");
     assert.equal(board.getTask(parent.id).status, "review");
+  });
+});
+
+describe("task types", () => {
+  beforeEach(reset);
+
+  test("tasks default to the task type, and an unknown type is rejected", () => {
+    assert.equal(board.createTask({ title: "x" }).type, "task");
+    assert.equal(board.createTask({ title: "y", type: "bug" }).type, "bug");
+    assert.throws(() => board.createTask({ title: "z", type: "story" as TaskType }), /invalid type/);
+    const t = board.createTask({ title: "w" });
+    assert.throws(() => board.updateTask(t.id, { type: "nope" as TaskType }), /invalid type/);
+    assert.throws(() => board.updateTask(t.id, { type: null as unknown as TaskType }), /type cannot be empty/);
+  });
+
+  test("a type change is written to the thread", () => {
+    const t = board.createTask({ title: "x" });
+    board.updateTask(t.id, { type: "bug" }, "human");
+    assert.equal(board.getTask(t.id).type, "bug");
+    assert.equal(board.getTask(t.id).messages.at(-1)?.body, "type: task → bug");
+  });
+
+  test("tasks can be listed by type", () => {
+    board.createTask({ title: "a", type: "bug" });
+    board.createTask({ title: "b", type: "epic" });
+    board.createTask({ title: "c" });
+    assert.deepEqual(
+      board
+        .listTasks({ type: "bug,epic" })
+        .map((t) => t.title)
+        .sort(),
+      ["a", "b"],
+    );
+  });
+
+  test("an epic with subtasks is never claimed; its subtasks are", () => {
+    const epic = board.createTask({ title: "checkout", type: "epic", priority: 3 });
+    const sub = board.createTask({ title: "cart", parent_id: epic.id });
+    assert.equal(board.claimTask("dev")?.id, sub.id, "the subtask, not the epic");
+    assert.equal(board.claimTask("dev"), null);
+    assert.throws(() => board.claimTask("dev", { taskId: epic.id }), /is an epic with subtasks/);
+    board.updateTask(sub.id, { status: "done" }, "dev");
+    assert.equal(board.getTask(epic.id).status, "review", "the epic moves to review once its work is done");
+    assert.equal(board.claimTask("reviewer", { from: "review" })?.id, epic.id);
+  });
+
+  test("an epic without subtasks can be claimed, so the planner can break it down", () => {
+    const epic = board.createTask({ title: "new billing", type: "epic" });
+    assert.equal(board.claimTask("planner")?.id, epic.id);
   });
 });
 

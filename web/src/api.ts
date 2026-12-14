@@ -1,5 +1,7 @@
 export const STATUSES = ["backlog", "todo", "in_progress", "review", "blocked", "done"] as const;
 export type Status = (typeof STATUSES)[number];
+export const TASK_TYPES = ["task", "feature", "bug", "epic"] as const;
+export type TaskType = (typeof TASK_TYPES)[number];
 
 const AGENT_COLORS: Record<string, string> = {
   planner: "#a78bfa",
@@ -23,6 +25,7 @@ export interface Task {
   title: string;
   description: string;
   status: Status;
+  type: TaskType;
   assignee: string | null;
   parent_id: number | null;
   priority: number;

@@ -60,6 +60,7 @@ app.get("/api/tasks", (c) =>
   c.json(
     board.listTasks({
       status: c.req.query("status"),
+      type: c.req.query("type"),
       assignee: c.req.query("assignee"),
       parent_id: c.req.query("parent") ? id(c.req.query("parent")!) : undefined,
     }),

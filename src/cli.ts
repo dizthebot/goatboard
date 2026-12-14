@@ -32,18 +32,20 @@ const pad = (s: unknown, n: number) =>
     .slice(0, n);
 function table(tasks: any[]) {
   if (!tasks.length) return console.log("(no tasks)");
-  console.log(`${pad("ID", 5)}${pad("STATUS", 13)}${pad("P", 3)}${pad("ASSIGNEE", 12)}${pad("CLAIMED", 12)}TITLE`);
+  console.log(`${pad("ID", 5)}${pad("TYPE", 9)}${pad("STATUS", 13)}${pad("P", 3)}${pad("ASSIGNEE", 12)}${pad("CLAIMED", 12)}TITLE`);
   for (const t of tasks)
-    console.log(`${pad(t.id, 5)}${pad(t.status, 13)}${pad(t.priority, 3)}${pad(t.assignee ?? "-", 12)}${pad(t.claimed_by ?? "-", 12)}${t.title}`);
+    console.log(
+      `${pad(t.id, 5)}${pad(t.type, 9)}${pad(t.status, 13)}${pad(t.priority, 3)}${pad(t.assignee ?? "-", 12)}${pad(t.claimed_by ?? "-", 12)}${t.title}`,
+    );
 }
 
 const HELP = `board — agent task board CLI
 
-  board add <title> [-d desc] [-a assignee] [-p priority] [--parent id] [--dep id]... [--status s]
-  board ls [--status todo,in_progress] [-a assignee]
+  board add <title> [-d desc] [-a assignee] [-p priority] [-t type] [--parent id] [--dep id]... [--status s]
+  board ls [--status todo,in_progress] [-t bug,epic] [-a assignee]
   board show <id>
   board mv <id> <status> [-m note]        statuses: backlog todo in_progress review blocked done
-  board edit <id> [--title t] [-d desc] [-a assignee] [-p priority]
+  board edit <id> [--title t] [-d desc] [-a assignee] [-p priority] [-t type]   types: task feature bug epic
   board comment <id> <text>
   board claim [id] [--role r]             (as BOARD_AS / --as)
   board rm <id>
@@ -61,6 +63,7 @@ const { values: o, positionals } = parseArgs({
     parent: { type: "string" },
     dep: { type: "string", multiple: true },
     status: { type: "string" },
+    type: { type: "string", short: "t" },
     title: { type: "string" },
     message: { type: "string", short: "m" },
     role: { type: "string" },
@@ -86,10 +89,11 @@ switch (cmd) {
         parent_id: num(o.parent),
         depends_on: o.dep?.map(Number),
         status: o.status,
+        type: o.type,
       },
       as,
     );
-    console.log(`created #${t.id} [${t.status}] ${t.title}`);
+    console.log(`created #${t.id} [${t.status}]${t.type !== "task" ? ` (${t.type})` : ""} ${t.title}`);
     break;
   }
   case "ls":
@@ -97,6 +101,7 @@ switch (cmd) {
     if (o.help) break;
     const q = new URLSearchParams();
     if (o.status) q.set("status", o.status);
+    if (o.type) q.set("type", o.type);
     if (o.assignee) q.set("assignee", o.assignee);
     table(await api("GET", `/api/tasks?${q}`));
     break;
@@ -104,7 +109,7 @@ switch (cmd) {
   case "show": {
     const t = await api("GET", `/api/tasks/${args[0]}`);
     console.log(`#${t.id} ${t.title}`);
-    console.log(`status: ${t.status}   priority: ${t.priority}   assignee: ${t.assignee ?? "-"}   claimed: ${t.claimed_by ?? "-"}`);
+    console.log(`type: ${t.type}   status: ${t.status}   priority: ${t.priority}   assignee: ${t.assignee ?? "-"}   claimed: ${t.claimed_by ?? "-"}`);
     if (t.parent_id) console.log(`parent: #${t.parent_id}`);
     if (t.depends_on.length) console.log(`depends on: ${t.depends_on.map((d: number) => `#${d}`).join(", ")}`);
     if (t.subtasks.length) console.log(`subtasks: ${t.subtasks.map((s: any) => `#${s.id}(${s.status})`).join(", ")}`);
@@ -129,6 +134,7 @@ switch (cmd) {
     if (o.desc) patch.description = o.desc;
     if (o.assignee) patch.assignee = o.assignee === "-" ? null : o.assignee;
     if (o.priority) patch.priority = Number(o.priority);
+    if (o.type) patch.type = o.type;
     const t = await api("PATCH", `/api/tasks/${args[0]}`, patch, as);
     console.log(`updated #${t.id}`);
     break;

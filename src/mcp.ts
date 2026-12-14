@@ -17,6 +17,7 @@ const wrap =
   };
 
 const status = z.enum(board.STATUSES);
+const type = z.enum(board.TASK_TYPES);
 
 /** One MCP server per request (stateless); the agent's identity comes from the URL. */
 function buildServer(agent: string, role: string) {
@@ -39,14 +40,19 @@ Never leave a task you claimed in in_progress when you stop.`,
   s.registerTool(
     "list_tasks",
     {
-      description: "List tasks, optionally filtered by status (comma-separated) and/or assignee.",
-      inputSchema: { status: z.string().optional().describe("e.g. 'todo,in_progress'"), assignee: z.string().optional() },
+      description: "List tasks, optionally filtered by status and type (comma-separated) and/or assignee.",
+      inputSchema: {
+        status: z.string().optional().describe("e.g. 'todo,in_progress'"),
+        type: z.string().optional().describe("task, feature, bug or epic; e.g. 'bug,feature'"),
+        assignee: z.string().optional(),
+      },
     },
-    wrap((a: { status?: string; assignee?: string }) =>
-      board.listTasks(a).map(({ id, title, status, assignee, claimed_by, priority, parent_id }) => ({
+    wrap((a: { status?: string; type?: string; assignee?: string }) =>
+      board.listTasks(a).map(({ id, title, status, type, assignee, claimed_by, priority, parent_id }) => ({
         id,
         title,
         status,
+        type,
         assignee,
         claimed_by,
         priority,
@@ -75,10 +81,11 @@ Never leave a task you claimed in in_progress when you stop.`,
     "update_task",
     {
       description:
-        "Change a task's status/assignee/priority/description. Moving it out of in_progress releases your claim. Always pass a note explaining the change.",
+        "Change a task's status/type/assignee/priority/description. Moving it out of in_progress releases your claim. Always pass a note explaining the change.",
       inputSchema: {
         id: z.number().int(),
         status: status.optional(),
+        type: type.optional().describe("task, feature, bug, or epic for a task that groups subtasks"),
         assignee: z.string().nullable().optional().describe("agent name or role; null to unassign"),
         priority: z.number().int().optional(),
         title: z.string().optional(),
@@ -102,10 +109,11 @@ Never leave a task you claimed in in_progress when you stop.`,
     "create_task",
     {
       description:
-        "Create a task, e.g. a subtask of the one you are working on (parent_id). depends_on: ids that must be done before this one can start.",
+        "Create a task, e.g. a subtask of the one you are working on (parent_id). depends_on: ids that must be done before this one can start. type: task (default), feature, bug, or epic for one that will group subtasks.",
       inputSchema: {
         title: z.string(),
         description: z.string().optional(),
+        type: type.optional(),
         assignee: z.string().optional().describe("agent name or role, e.g. 'dev'"),
         parent_id: z.number().int().optional(),
         depends_on: z.array(z.number().int()).optional(),

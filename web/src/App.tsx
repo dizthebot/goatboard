@@ -13,8 +13,10 @@ import {
   type RunnerState,
   STATUSES,
   type Status,
+  TASK_TYPES,
   type Task,
   type TaskDetail,
+  type TaskType,
 } from "./api.ts";
 import { type Lang, type ThemePref, usePrefs } from "./i18n.tsx";
 
@@ -217,6 +219,42 @@ function StatusIcon({ s, size = 14 }: { s: Status; size?: number }) {
           <path d="M5 8.2l2 2 4-4.2" stroke="var(--on-status)" strokeWidth="1.8" fill="none" strokeLinecap="round" strokeLinejoin="round" />
         </>
       )}
+    </svg>
+  );
+}
+
+/** One glyph per task type. Plain tasks get a neutral square so rows stay quiet. */
+function TypeIcon({ type, size = 14 }: { type: TaskType; size?: number }) {
+  const common = { viewBox: "0 0 16 16", width: size, height: size, className: `type-icon ${type}` };
+  if (type === "bug")
+    return (
+      <svg {...common} aria-hidden="true">
+        <ellipse cx="8" cy="9.2" rx="3.6" ry="4.4" fill="currentColor" />
+        <path
+          d="M8 5v8.4M4.2 7.4L2 6.4M11.8 7.4L14 6.4M4 10h-2.2M12 10h2.2M4.4 12.4l-1.8 1.2M11.6 12.4l1.8 1.2M6 3.4L5.2 2M10 3.4l.8-1.4"
+          stroke="currentColor"
+          strokeWidth="1.3"
+          strokeLinecap="round"
+        />
+        <path d="M8 5.2v8" stroke="var(--on-status)" strokeWidth="1" />
+      </svg>
+    );
+  if (type === "epic")
+    return (
+      <svg {...common} aria-hidden="true">
+        <rect x="1.5" y="1.5" width="13" height="13" rx="3.5" fill="currentColor" />
+        <path d="M9 3.8L5.4 8.6h3l-1 3.6 3.6-4.8h-3z" fill="var(--on-status)" />
+      </svg>
+    );
+  if (type === "feature")
+    return (
+      <svg {...common} aria-hidden="true">
+        <path d="M8 1.8l1.5 4.2 4.3.2-3.4 2.7 1.2 4.3L8 10.7l-3.6 2.5 1.2-4.3-3.4-2.7 4.3-.2z" fill="currentColor" />
+      </svg>
+    );
+  return (
+    <svg {...common} aria-hidden="true">
+      <rect x="2.5" y="2.5" width="11" height="11" rx="3" fill="none" stroke="currentColor" strokeWidth="1.6" />
     </svg>
   );
 }
@@ -462,11 +500,13 @@ export default function App() {
       return (
         t.title.toLowerCase().includes(q) ||
         `#${t.id}` === q ||
+        t.type === q ||
+        L.taskType[t.type].toLowerCase() === q ||
         (t.assignee ?? "").toLowerCase().includes(q) ||
         (t.claimed_by ?? "").toLowerCase().includes(q)
       );
     });
-  }, [b.tasks, filter, view, running, needsYou, hideDone]);
+  }, [b.tasks, filter, view, running, needsYou, hideDone, L]);
 
   /** Work the runner would start if it were on: open tasks for an agent, reviews, and unanswered mentions. */
   const waiting = useMemo(() => b.tasks.filter((t) => (t.status === "todo" || t.status === "review") && !t.claimed_by).length, [b.tasks]);
@@ -635,7 +675,7 @@ export default function App() {
             setOpenId(id);
             if (view.kind === "activity") setView({ kind: "all" });
           }}
-          onNew={() => setCreating({})}
+          onNew={(initial) => setCreating(initial ?? {})}
           onEditAgent={(name) => setAgentEdit({ name })}
           setView={setView}
           guard={guard}
@@ -1032,6 +1072,11 @@ function Row({
     <div className={`row ${selected ? "sel" : ""} ${t.status}`} data-row={t.id} onClick={() => onOpen(t.id)}>
       <StatusMenu t={t} guard={guard} />
       <span className="row-id">#{t.id}</span>
+      {t.type !== "task" && (
+        <span className="row-type" title={L.taskType[t.type]}>
+          <TypeIcon type={t.type} />
+        </span>
+      )}
       <span className="row-title">
         <span className="title-text">{t.title}</span>
         {parent && (
@@ -1366,6 +1411,25 @@ function TaskDetailView({
           <dd>
             <StatusMenu t={t} guard={guard} withLabel />
           </dd>
+          <dt>{L.type_}</dt>
+          <dd>
+            <Menu
+              trigger={
+                <>
+                  <TypeIcon type={t.type} />
+                  <span>{L.taskType[t.type]}</span>
+                </>
+              }
+              items={TASK_TYPES.map((ty) => ({
+                key: ty,
+                label: L.taskType[ty],
+                icon: <TypeIcon type={ty} />,
+                hint: L.typeHint[ty],
+                active: t.type === ty,
+                onSelect: () => ty !== t.type && save({ type: ty }),
+              }))}
+            />
+          </dd>
           <dt>{L.assignedTo}</dt>
           <dd>
             <Menu
@@ -1462,6 +1526,7 @@ function TaskDetailView({
               {Icon.plus} {L.add}
             </button>
           </div>
+          {t.type === "epic" && <p className="hint epic-hint">{L.epicHint}</p>}
           {t.subtasks.length > 0 && (
             <ul className="subs">
               {t.subtasks.map((s) => (
@@ -1469,6 +1534,7 @@ function TaskDetailView({
                   <button type="button" onClick={() => onOpen(s.id)} className={s.status}>
                     <StatusIcon s={s.status} />
                     <span className="mono muted">#{s.id}</span>
+                    {s.type !== "task" && <TypeIcon type={s.type} size={13} />}
                     <span className="sub-title">{s.title}</span>
                     {s.assignee && <Avatar name={s.assignee} size={18} />}
                   </button>
@@ -1675,7 +1741,7 @@ function Palette({
   openId: number | null;
   onClose: () => void;
   onOpen: (id: number) => void;
-  onNew: () => void;
+  onNew: (initial?: Partial<Task>) => void;
   onEditAgent: (name: string | null) => void;
   setView: (v: View) => void;
   guard: Guard;
@@ -1688,7 +1754,14 @@ function Palette({
 
   const all = useMemo<Command[]>(() => {
     const cmds: Command[] = [
-      { key: "new", label: L.createTask, icon: Icon.plus, hint: "C", section: "commands", run: onNew },
+      { key: "new", label: L.createTask, icon: Icon.plus, hint: "C", section: "commands", run: () => onNew() },
+      ...(["bug", "feature", "epic"] as const).map((ty) => ({
+        key: `new-${ty}`,
+        label: L.newOfType(L.taskType[ty]),
+        icon: <TypeIcon type={ty} />,
+        section: "commands" as const,
+        run: () => onNew({ type: ty }),
+      })),
       {
         key: "runner",
         label: b.runner?.enabled ? L.pauseAgents : L.startAgents,
@@ -2180,6 +2253,7 @@ function NewTask({
     priority: 0,
     workdir: initial.workdir ?? localStorage.getItem("lastWorkdir") ?? "",
     status: (initial.status ?? "todo") as Status,
+    type: (initial.type ?? "task") as TaskType,
     parent_id: initial.parent_id ?? null,
     depends_on: [] as number[],
   });
@@ -2203,7 +2277,9 @@ function NewTask({
         }}
       >
         <div className="modal-head">
-          <span className="modal-crumb">{f.parent_id ? L.newSubtaskOf(f.parent_id) : L.newTask}</span>
+          <span className="modal-crumb">
+            {f.parent_id ? L.newSubtaskOf(f.parent_id) : f.type === "task" ? L.newTask : L.newOfType(L.taskType[f.type])}
+          </span>
           <span className="grow" />
           <button type="button" className="icon-btn" onClick={onClose} aria-label={L.close}>
             {Icon.close}
@@ -2220,6 +2296,22 @@ function NewTask({
         <textarea rows={5} placeholder={L.descLong} value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} />
 
         <div className="modal-chips">
+          <Menu
+            className="chip-menu"
+            trigger={
+              <>
+                <TypeIcon type={f.type} /> {L.taskType[f.type]}
+              </>
+            }
+            items={TASK_TYPES.map((ty) => ({
+              key: ty,
+              label: L.taskType[ty],
+              icon: <TypeIcon type={ty} />,
+              hint: L.typeHint[ty],
+              active: f.type === ty,
+              onSelect: () => setF({ ...f, type: ty }),
+            }))}
+          />
           <Menu
             className="chip-menu"
             trigger={

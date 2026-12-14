@@ -1000,6 +1000,29 @@ code {
 .row.done .title-text {
   color: var(--muted);
 }
+.row-type {
+  flex: none;
+  display: inline-flex;
+  margin-right: -2px;
+}
+.type-icon {
+  flex: none;
+}
+.type-icon.task {
+  color: var(--muted);
+}
+.type-icon.feature {
+  color: #d9a400;
+}
+.type-icon.bug {
+  color: #e5484d;
+}
+.type-icon.epic {
+  color: #8e4ec6;
+}
+.epic-hint {
+  margin: 0 0 8px;
+}
 .row-parent,
 .row-sub {
   flex: none;

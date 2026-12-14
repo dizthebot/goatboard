@@ -4,11 +4,16 @@ import { DatabaseSync } from "node:sqlite";
 export const STATUSES = ["backlog", "todo", "in_progress", "review", "blocked", "done"] as const;
 export type Status = (typeof STATUSES)[number];
 
+/** What kind of work a task is. An epic groups subtasks; a bug gets bug-specific instructions. */
+export const TASK_TYPES = ["task", "feature", "bug", "epic"] as const;
+export type TaskType = (typeof TASK_TYPES)[number];
+
 export interface Task {
   id: number;
   title: string;
   description: string;
   status: Status;
+  type: TaskType;
   assignee: string | null;
   parent_id: number | null;
   priority: number;
@@ -71,6 +76,7 @@ db.exec(`
     description TEXT NOT NULL DEFAULT '',
     status TEXT NOT NULL DEFAULT 'todo'
       CHECK (status IN ('backlog','todo','in_progress','review','blocked','done')),
+    type TEXT NOT NULL DEFAULT 'task' CHECK (type IN ('task','feature','bug','epic')),
     assignee TEXT,
     parent_id INTEGER REFERENCES tasks(id),
     priority INTEGER NOT NULL DEFAULT 0,
@@ -141,6 +147,11 @@ db.exec(`
 
 const cols = (db.prepare("PRAGMA table_info(tasks)").all() as { name: string }[]).map((c) => c.name);
 if (!cols.includes("attempts")) db.exec("ALTER TABLE tasks ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0");
+if (!cols.includes("type")) db.exec("ALTER TABLE tasks ADD COLUMN type TEXT NOT NULL DEFAULT 'task' CHECK (type IN ('task','feature','bug','epic'))");
+
+function checkType(type: unknown) {
+  if (type != null && !TASK_TYPES.includes(type as TaskType)) throw new BoardError(`invalid type: ${type}`);
+}
 
 const now = () => Date.now();
 
@@ -196,6 +207,7 @@ export interface NewTask {
   title: string;
   description?: string;
   status?: Status;
+  type?: TaskType;
   assignee?: string | null;
   parent_id?: number | null;
   priority?: number;
@@ -206,17 +218,19 @@ export interface NewTask {
 export function createTask(input: NewTask, actor = "human"): Task {
   if (!input.title?.trim()) throw new BoardError("title is required");
   if (input.status && !STATUSES.includes(input.status)) throw new BoardError(`invalid status: ${input.status}`);
+  checkType(input.type);
   const task = tx(() => {
     const t = now();
     const r = db
       .prepare(
-        `INSERT INTO tasks (title, description, status, assignee, parent_id, priority, workdir, created_by, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO tasks (title, description, status, type, assignee, parent_id, priority, workdir, created_by, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         input.title.trim(),
         input.description ?? "",
         input.status ?? "todo",
+        input.type ?? "task",
         input.assignee ?? null,
         input.parent_id ?? null,
         input.priority ?? 0,
@@ -240,13 +254,18 @@ function getTaskRow(id: number): Task | undefined {
   return db.prepare("SELECT * FROM tasks WHERE id = ?").get(id) as unknown as Task | undefined;
 }
 
-export function listTasks(filter: { status?: string; assignee?: string; parent_id?: number } = {}): Task[] {
+export function listTasks(filter: { status?: string; type?: string; assignee?: string; parent_id?: number } = {}): Task[] {
   const where: string[] = [];
   const args: (string | number)[] = [];
   if (filter.status) {
     const sts = filter.status.split(",");
     where.push(`status IN (${sts.map(() => "?").join(",")})`);
     args.push(...sts);
+  }
+  if (filter.type) {
+    const types = filter.type.split(",");
+    where.push(`type IN (${types.map(() => "?").join(",")})`);
+    args.push(...types);
   }
   if (filter.assignee) {
     where.push("assignee = ?");
@@ -273,6 +292,7 @@ export interface TaskPatch {
   title?: string;
   description?: string;
   status?: Status;
+  type?: TaskType;
   assignee?: string | null;
   priority?: number;
   workdir?: string | null;
@@ -280,9 +300,11 @@ export interface TaskPatch {
 
 export function updateTask(id: number, patch: TaskPatch, actor = "human", note?: string): Task {
   if (patch.status && !STATUSES.includes(patch.status)) throw new BoardError(`invalid status: ${patch.status}`);
+  if ("type" in patch && patch.type == null) throw new BoardError("type cannot be empty");
+  checkType(patch.type);
   const before = getTaskRow(id);
   if (!before) throw new BoardError(`task ${id} not found`, 404);
-  const fields = (["title", "description", "status", "assignee", "priority", "workdir"] as const).filter((k) => k in patch);
+  const fields = (["title", "description", "status", "type", "assignee", "priority", "workdir"] as const).filter((k) => k in patch);
   if (!fields.length && !note) return before;
   const task = tx(() => {
     if (fields.length) {
@@ -294,6 +316,14 @@ export function updateTask(id: number, patch: TaskPatch, actor = "human", note?:
         ...vals,
         now(),
         id,
+      );
+    }
+    if (patch.type && patch.type !== before.type) {
+      db.prepare("INSERT INTO messages (task_id, author, kind, body, created_at) VALUES (?, ?, 'status', ?, ?)").run(
+        id,
+        actor,
+        `type: ${before.type} → ${patch.type}`,
+        now(),
       );
     }
     if (patch.status && patch.status !== before.status) {
@@ -375,6 +405,8 @@ export function claimTask(agent: string, opts: ClaimOpts = {}): Task | null {
   const unassigned = opts.unassigned ?? true;
   // reviews are picked regardless of who did the work
   const who = from === "review" ? "1" : `(t.assignee IN (?, ?)${unassigned ? " OR t.assignee IS NULL" : ""})`;
+  // an epic with subtasks is a container: its subtasks are the work, so nobody claims it from To do
+  const notContainer = from === "todo" ? " AND NOT (t.type = 'epic' AND EXISTS (SELECT 1 FROM tasks c WHERE c.parent_id = t.id))" : "";
   const whoArgs = from === "review" ? [] : [agent, opts.role ?? agent];
   const task = tx(() => {
     const leaseUntil = now() + LEASE_MS;
@@ -383,7 +415,7 @@ export function claimTask(agent: string, opts: ClaimOpts = {}): Task | null {
       row = db
         .prepare(
           `UPDATE tasks AS t SET status = ?, claimed_by = ?, lease_until = ?, updated_at = ?
-           WHERE t.id = ? AND ${READY_SQL} AND ${from === "review" ? "1" : "(t.assignee IS NULL OR t.assignee IN (?, ?))"}
+           WHERE t.id = ? AND ${READY_SQL}${notContainer} AND ${from === "review" ? "1" : "(t.assignee IS NULL OR t.assignee IN (?, ?))"}
            RETURNING *`,
         )
         .get(to, agent, leaseUntil, now(), opts.taskId, from, ...whoArgs) as unknown as Task | undefined;
@@ -391,7 +423,7 @@ export function claimTask(agent: string, opts: ClaimOpts = {}): Task | null {
         const t = getTaskRow(opts.taskId);
         if (!t) throw new BoardError(`task ${opts.taskId} not found`, 404);
         throw new BoardError(
-          `task ${opts.taskId} is not claimable (status=${t.status}, assignee=${t.assignee ?? "-"}, claimed_by=${t.claimed_by ?? "-"}, or has unfinished deps)`,
+          `task ${opts.taskId} is not claimable (status=${t.status}, assignee=${t.assignee ?? "-"}, claimed_by=${t.claimed_by ?? "-"}, or has unfinished deps${t.type === "epic" ? ", or is an epic with subtasks" : ""})`,
           409,
         );
       }
@@ -401,7 +433,7 @@ export function claimTask(agent: string, opts: ClaimOpts = {}): Task | null {
           `UPDATE tasks SET status = ?, claimed_by = ?, lease_until = ?, updated_at = ?
            WHERE id = (
              SELECT t.id FROM tasks t
-             WHERE ${READY_SQL} AND ${who}
+             WHERE ${READY_SQL}${notContainer} AND ${who}
              ORDER BY (t.assignee IS NOT NULL) DESC, t.priority DESC, t.id ASC LIMIT 1
            )
            RETURNING *`,
