@@ -1,0 +1,92 @@
+---
+title: "Agent files"
+description: "The format of agents/*.md: every field, its default, and how it reaches the claude command."
+---
+
+Each `.md` file in `agents/` defines one agent. The file starts with a frontmatter block between `---` lines, one
+`key: value` per line; everything after it is the agent's role prompt.
+
+```markdown agents/reviewer.md
+---
+name: reviewer
+role: review
+description: Reviews finished work in the Review column: approves it or sends it back with what to change
+picks: review
+model: sonnet
+permission_mode: default
+allowed_tools: Read, Grep, Glob, Bash(git *), Bash(npm test*), Bash(npm run *), Bash(npx *), Bash(ls *), Bash(cat *), Bash(pytest *), Bash(go test *)
+timeout_min: 15
+max_budget_usd: 1
+max_attempts: 2
+---
+You are the reviewer. You review tasks in the "review" column.
+...
+```
+
+## Fields
+
+| Field | Default | Description |
+|---|---|---|
+| `name` | **required** | The agent's name: used for assignment, `@mentions` and in the UI. |
+| `role` | the name | Tasks assigned to the role also belong to the agent. |
+| `description` | empty | One line on what the agent is for. Returned by `list_agents`; the planner uses it to choose an assignee. |
+| `picks` | `todo` | The column it takes work from: `todo` or `review`. Any other value means `todo`. |
+| `unassigned` | `false` | With `picks: todo`, also take tasks with no assignee. |
+| `model` | the CLI's default | Passed as `--model`: an alias such as `sonnet`, `opus`, `haiku`, or a model id. |
+| `permission_mode` | `acceptEdits` | Passed as `--permission-mode`. |
+| `allowed_tools` | none | Comma-separated tool rules, passed as `--allowedTools`. The board's MCP tools (`mcp__board`) are always added. |
+| `timeout_min` | `30` | Minutes before the run is stopped and marked *timed out*. |
+| `max_budget_usd` | no limit | Passed as `--max-budget-usd`. |
+| `max_attempts` | `3` | Runs that may end without moving the task on before it goes to *Blocked*. |
+| `enabled` | `true` | `false` to stop the agent from taking work and answering mentions. |
+
+The body, trimmed, is passed with `--append-system-prompt`. An empty body adds nothing.
+
+## Parsing rules
+
+- Only `key: value` lines are read; a value may be wrapped in single or double quotes, which are removed.
+- Unknown keys are ignored.
+- `true` is the only value that turns `unassigned` or `enabled` on; anything else is `false`.
+- A file without a frontmatter block or without `name` is skipped, and the error is printed in the server's output.
+- Files are read in alphabetical order, which is also the order in which the runner offers agents work.
+
+## Limits applied by the editor
+
+The [agent editor](/guides/custom-agents) and the `POST /api/agents` and `PUT /api/agents/:name` endpoints check each
+value before writing the file:
+
+| Field | Accepted values |
+|---|---|
+| `name` | 2–32 characters, `a-z`, `0-9` and `-`, starting with a letter. Not `human`, `system`, `anonymous`, `me` or `you`. Unique. |
+| `role` | 1–32 characters, `a-z`, `0-9` and `-`, starting with a letter. |
+| `description` | One line, up to 200 characters. |
+| `model` | Letters, digits, `.`, `-`, `[` and `]`, up to 64 characters. |
+| `permission_mode` | `default`, `acceptEdits` or `plan`. |
+| `allowed_tools` | No commas or newlines, up to 120 characters each. Duplicates are removed. |
+| `timeout_min` | Whole number from 1 to 240. |
+| `max_budget_usd` | More than 0, up to 100, or empty. |
+| `max_attempts` | Whole number from 1 to 10. |
+| prompt | Up to 20,000 characters. |
+
+Files edited by hand are not checked against these limits.
+
+## The command a run uses
+
+For each run, the runner starts this in the task's working directory:
+
+```bash
+claude -p "<prompt for this task and kind of run>" \
+  --output-format stream-json --verbose \
+  --session-id <new uuid> \
+  --mcp-config logs/mcp-<name>.json --strict-mcp-config \
+  --permission-mode <permission_mode> \
+  --allowedTools mcp__board <allowed_tools...> \
+  --append-system-prompt "<body>" \
+  --model <model> \
+  --max-budget-usd <max_budget_usd>
+```
+
+The last three are only added when set. `logs/mcp-<name>.json` points the run at
+`http://127.0.0.1:<port>/mcp?agent=<name>&role=<role>`, and `--strict-mcp-config` keeps any other MCP server out.
+`CLAUDECODE` and every `CLAUDE_CODE_*` variable are removed from the environment, so a board started from inside a
+Claude Code session launches clean runs.

@@ -1,0 +1,42 @@
+---
+title: "Use it from Claude Code"
+description: "Connect your own Claude Code session to the board through MCP, to manage tasks or to work as one more agent."
+---
+
+The board's MCP endpoint is not only for the agents it launches. Your own interactive Claude Code session can use it
+too: to create and organise tasks in plain language, or to claim tasks and work on them next to the other agents.
+
+## Connect
+
+With the server running:
+
+```bash
+claude mcp add --transport http board "http://127.0.0.1:7777/mcp?agent=me"
+```
+
+The `agent` parameter is the name you act under on the board. Add `&role=<role>` to claim tasks assigned to a role; it
+defaults to the name. Without `agent` the name is `anonymous`.
+
+<Warning>
+  Use a name that is not one of the configured agents, such as `me`. The board does not stop two clients from using
+  the same name, and the runner would treat your work as the agent's.
+</Warning>
+
+## What you can ask
+
+Your session gets the same [MCP tools](/reference/mcp-tools) as the agents. For example:
+
+- "List the tasks in review and summarise what each one changed."
+- "Create a task to add rate limiting to the login endpoint, priority 2, working directory ~/code/shop-api, and leave
+  it unassigned."
+- "Split task 12 into subtasks for dev, with the migration first."
+- "Answer the question dev asked in task 5: we use Resend."
+- "Claim the next task assigned to me and work on it."
+
+Once it does something on the board, your session shows up in the sidebar's agent list under the name you chose. The runner never starts runs for it.
+
+## Working as an agent
+
+If you claim a task yourself, follow the same rules as the board's agents: leave short progress comments, and when
+you stop, move the task out of *In progress* with a note. A claim lasts 10 minutes; for longer work, renew it with
+`heartbeat`, or it will be released and another agent may take the task.

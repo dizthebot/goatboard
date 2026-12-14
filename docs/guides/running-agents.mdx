@@ -1,0 +1,83 @@
+---
+title: "Running agents"
+description: "Turning agents on, concurrency, budgets, stopping runs, and what happens when a run fails or the server restarts."
+---
+
+## Turn them on
+
+On a new board the runner is **paused**. Nothing runs until you turn on the switch on the runner card at the bottom
+of the sidebar, or run *Start agents* from the command palette. The setting is saved in the board, so it stays as you
+left it across restarts.
+
+<Frame>
+  <img src="/images/runner-card.png" alt="The runner card" style={{ maxWidth: "260px" }} />
+</Frame>
+
+## Limits
+
+#### At once (concurrency) <span className="text-sm font-normal opacity-60">· 1 to 8 · default 2</span>
+
+How many runs may be active at the same time, across all agents. Each agent runs one thing at a time regardless.
+Set it in **Settings**.
+
+#### Daily budget <span className="text-sm font-normal opacity-60">· USD · default $10</span>
+
+Today's spend is the sum of the cost of every run started since local midnight. Once it reaches the budget, no new
+run starts until the next day or until you raise the budget; runs already going are not stopped. The activity feed
+records when the budget is reached. Set it in **Settings**.
+
+#### Per agent and run <span className="text-sm font-normal opacity-60">· agent file</span>
+
+Each agent has a timeout (`timeout_min`), an optional spend limit per run (`max_budget_usd`, passed to `claude` as
+`--max-budget-usd`) and a number of attempts (`max_attempts`). See [Agent files](/reference/agent-files).
+
+The cost of each run is the `total_cost_usd` that the `claude` CLI reports at the end of the run. A run that did not
+report a cost counts as zero.
+
+## Following a run
+
+Open a task to see its runs. A running one streams its output live: the agent's messages, every tool it calls (board
+tools appear as `board.<tool>`), failed tool results, and a final line with the result, the cost and the number of
+turns. The full output is saved as JSON lines in `logs/task-<id>-<agent>-<timestamp>.jsonl`.
+
+The **Running** view lists every task an agent is on right now.
+
+## Stopping
+
+- **Stop** on a running run, in the task panel, stops that run. The task moves to *Blocked* with the note "run stopped
+  by human", and the stop does not count as a failed attempt.
+- **Stop all**, on the runner card, pauses the runner and stops every run.
+
+Stopping sends `SIGTERM` to the `claude` process, and `SIGKILL` 5 seconds later if it is still alive.
+
+## Failures and retries
+
+A run should end with the agent moving its task on: to *Review*, *Done*, *Blocked* or back to *To do*. When a work or
+review run ends and the agent still has the task claimed (it crashed, hit its limit, timed out or simply forgot), the
+runner releases the task:
+
+- it writes in the thread which run ended, how, and that it did not update the task;
+- it counts a failed attempt;
+- the task goes back to the column it was claimed from (*To do*, or *Review* for reviews), so it will be picked up
+  again;
+- once the attempts reach the agent's `max_attempts`, the task goes to *Blocked* instead, with "gave up after N
+  attempts".
+
+Run statuses are **ok** (exited with 0), **failed**, **timed out** and **stopped**. A run that exits with 0 but leaves
+the task claimed is still released and counted as an attempt.
+
+If the working directory cannot be prepared (for example, it does not exist), the run never starts and the task goes
+straight to *Blocked* with the reason.
+
+## Leases and heartbeats
+
+A claim is a **lease** that lasts 10 minutes. While a work or review run is active, the runner renews it every minute.
+If a lease expires anyway (for example, an external agent claimed a task and disappeared), the runner releases the
+claim on its next check: a task in *In progress* goes back to *To do*, and the thread gets "lease expired → claim
+released". Agents that work for a long time outside the runner can renew their claim with the `heartbeat` MCP tool.
+
+## When the server restarts
+
+Runs belong to the server process. When it starts again, any run still marked as running is marked **failed** with
+"server restarted", and its task is released with "run #N lost (server restarted)", without counting an attempt. The
+runner's settings, including whether it is on, are kept.

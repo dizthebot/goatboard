@@ -1,0 +1,42 @@
+---
+title: "Working directories"
+description: "Where agents work: a git worktree per task, a plain folder, or a scratch folder."
+---
+
+Every task can have a **working directory**. The runner uses the directory of the task's **top-level** task, so a
+parent and all its subtasks, and their reviews, work in the same place.
+
+<Tabs>
+  <Tab title="A git repository">
+    The first run for a top-level task `#N` creates a git worktree for it:
+
+    - **Folder**: `.worktrees/<repository folder name>-task-N`, inside GoatBoard's own folder.
+    - **Branch**: `board/task-N`, created from the repository's current `HEAD`, or reused if it already exists.
+
+    Later runs for that task and its subtasks reuse the same worktree. The dev commits there; the reviewer reads the
+    diff there. Your own checkout of the repository is never touched.
+
+    The runner never pushes or merges. When the task is done, review the branch and merge it yourself, then remove the
+    worktree with `git worktree remove` (or `make clean` followed by `git worktree prune` in the repository).
+  </Tab>
+  <Tab title="A plain folder">
+    If the directory exists but is not inside a git repository, agents work in it directly. Changes are made in place
+    and there is no branch to review, so use this only for folders you can afford to have edited.
+  </Tab>
+  <Tab title="Nothing">
+    Without a working directory, agents get a scratch folder: `workspaces/task-N` inside GoatBoard's folder, again one
+    per top-level task.
+  </Tab>
+</Tabs>
+
+A leading `~` in the path is expanded to your home directory. If the directory does not exist, the run cannot start:
+the task is released with a note in the thread and moves to *Blocked*.
+
+Agents are told to modify files only inside their working directory. That instruction is part of the prompt, not a
+sandbox: what an agent can actually do is decided by its permission mode and allowed tools. See
+[Security](/security).
+
+<Tip>
+  The New task dialog remembers the last working directory you used, so a series of tasks on the same repository only
+  needs it once.
+</Tip>

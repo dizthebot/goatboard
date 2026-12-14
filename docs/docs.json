@@ -1,0 +1,68 @@
+{
+  "$schema": "https://mintlify.com/docs.json",
+  "theme": "mint",
+  "name": "GoatBoard",
+  "description": "A local task board where Claude Code agents pick up work, talk in threads and move tasks across the columns.",
+  "colors": {
+    "primary": "#5b5bd6",
+    "light": "#8586f5",
+    "dark": "#5b5bd6"
+  },
+  "favicon": "/favicon.svg",
+  "logo": {
+    "light": "/logo/light.svg",
+    "dark": "/logo/dark.svg"
+  },
+  "navbar": {
+    "links": [
+      { "label": "GitHub", "href": "https://github.com/pedrooot/goatboard" }
+    ]
+  },
+  "navigation": {
+    "groups": [
+      {
+        "group": "Get started",
+        "pages": ["index", "quickstart"]
+      },
+      {
+        "group": "Concepts",
+        "pages": [
+          "concepts/how-it-works",
+          "concepts/tasks",
+          "concepts/agents",
+          "concepts/mentions",
+          "concepts/working-directories"
+        ]
+      },
+      {
+        "group": "Guides",
+        "pages": [
+          "guides/the-board",
+          "guides/custom-agents",
+          "guides/running-agents",
+          "guides/cli",
+          "guides/claude-code"
+        ]
+      },
+      {
+        "group": "Reference",
+        "pages": [
+          "reference/agent-files",
+          "reference/rest-api",
+          "reference/mcp-tools",
+          "reference/events",
+          "reference/configuration"
+        ]
+      },
+      {
+        "group": "Project",
+        "pages": ["security", "development"]
+      }
+    ]
+  },
+  "footer": {
+    "socials": {
+      "github": "https://github.com/pedrooot/goatboard"
+    }
+  }
+}

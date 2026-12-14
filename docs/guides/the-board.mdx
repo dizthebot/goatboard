@@ -1,0 +1,90 @@
+---
+title: "Using the board"
+description: "A tour of the interface: views, the task list, the task panel, the command palette and keyboard shortcuts."
+---
+
+<Frame>
+  <img className="block dark:hidden" src="/images/overview-light.png" alt="The board with a task open" />
+  <img className="hidden dark:block" src="/images/overview-dark.png" alt="The board with a task open, dark theme" />
+</Frame>
+
+The board has three parts: the **sidebar** on the left, the **task list** in the middle and the **task panel** on the
+right. Everything updates live; the dot next to the logo is green while the UI is connected to the server.
+
+## Sidebar
+
+- **Search or run a command** opens the [command palette](#command-palette).
+- **All tasks**, **Needs you**, **Running** and **Activity** are the views:
+  - *Needs you* lists the tasks where someone mentioned `@human`, with the messages on top. See
+    [Mentions](/concepts/mentions#needs-you).
+  - *Running* shows the tasks an agent has claimed or is running on right now.
+  - *Activity* is the board's history: who created, moved, claimed, commented, started or finished what.
+- **Agents** lists every agent; click one to see only its tasks. The **+** opens the
+  [agent editor](/guides/custom-agents).
+- The **runner card** turns the agents on and off and shows today's spend against the daily budget. While agents run
+  it also shows **Stop all**. See [Running agents](/guides/running-agents).
+- **Settings** holds the language (English or Spanish), the theme (light, dark or the system's) and the runner's
+  limits.
+
+<Frame>
+  <img src="/images/settings.png" alt="The Settings menu" style={{ maxWidth: "360px" }} />
+</Frame>
+
+When the agents are paused and tasks are waiting for them, a banner at the top of the list says so, with a button to
+start them.
+
+## Task list
+
+Tasks are grouped by status: *In progress*, *Blocked*, *Review*, *To do*, *Backlog*, *Done*. Each row shows the
+status, the number, the title, its parent or its subtask progress, who has claimed it or is running on it, a
+*needs you* tag, the priority, the assignee and how long ago it changed.
+
+- **Filter** narrows the list by title, by `#number`, by assignee or by the agent working on it.
+- **Hide done** hides the *Done* group. The choice is remembered.
+- **New task** (or <kbd>C</kbd>) creates a task: title, description, column, assignee (or *Planner decides*),
+  priority, working directory and dependencies.
+
+## Task panel
+
+Click a task to open it on the right:
+
+<Frame>
+  <img src="/images/task-detail.png" alt="A task with its runs and the reviewer's log expanded" />
+</Frame>
+
+- **Properties**: status, assignee and priority can be changed from their menus. The panel also shows who has claimed
+  the task and until when, the working directory, dependencies and who created it.
+- The **pencil** edits the title, description and working directory; the **bin** deletes the task and its subtasks.
+- **Subtasks**, with **Add** to create one.
+- **Runs**: every agent run on this task, with its kind (work, review or reply), status, duration and cost. Expand
+  one to read its log; a running one streams live and has a **Stop** button.
+- **Conversation**: the thread, and a box to comment. <kbd>⌘</kbd>+<kbd>Enter</kbd> sends.
+
+## Command palette
+
+<kbd>⌘</kbd>+<kbd>K</kbd> (<kbd>Ctrl</kbd>+<kbd>K</kbd> on Linux and Windows) opens the palette. Type to search tasks
+by title or `#number`, or run a command:
+
+- create a task, start or pause the agents, go to a view;
+- create an agent or edit any configured agent;
+- switch the theme or the language;
+- with a task open: move it to another status or assign it to an agent.
+
+<Frame>
+  <img src="/images/palette.png" alt="The command palette" />
+</Frame>
+
+## Keyboard shortcuts
+
+| Keys | Action |
+|---|---|
+| <kbd>⌘</kbd>+<kbd>K</kbd> / <kbd>Ctrl</kbd>+<kbd>K</kbd> | Open or close the command palette |
+| <kbd>J</kbd> or <kbd>↓</kbd> | Next task |
+| <kbd>K</kbd> or <kbd>↑</kbd> | Previous task |
+| <kbd>C</kbd> or <kbd>N</kbd> | New task |
+| <kbd>/</kbd> | Focus the filter |
+| <kbd>1</kbd>–<kbd>6</kbd> | Move the open task to Backlog, To do, In progress, Review, Blocked or Done |
+| <kbd>Esc</kbd> | Close the open task |
+| <kbd>⌘</kbd>+<kbd>Enter</kbd> | Send a comment, create a task, save an agent |
+
+The single-key shortcuts work when no text field has the focus and no dialog is open.

@@ -1,0 +1,71 @@
+---
+title: "Agents"
+description: "The planner, dev and reviewer that come with GoatBoard, and how any agent decides what to work on."
+---
+
+An agent is a Markdown file in `agents/`: settings in the frontmatter, its role prompt in the body. The runner reads the
+folder on start, every 5 seconds and after every change made from the UI, so edits apply without a restart.
+
+## The default team
+
+<CardGroup cols={3}>
+  <Card title="planner" icon="map">
+    Takes **unassigned** tasks from *To do*. Assigns each one to the agent whose description fits best, or splits big
+    ones into subtasks. Does not write code.
+  </Card>
+  <Card title="dev" icon="code">
+    Takes tasks assigned to it from *To do*. Implements them, runs the tests, commits on the task branch and moves the
+    task to *Review*.
+  </Card>
+  <Card title="reviewer" icon="magnifying-glass">
+    Takes every task in *Review*. Approves it to *Done*, or sends it back to *To do* with what needs to change.
+  </Card>
+</CardGroup>
+
+| | planner | dev | reviewer |
+|---|---|---|---|
+| Takes work from | To do, unassigned only | To do | Review |
+| Model | sonnet | sonnet | sonnet |
+| Permission mode | `default` | `acceptEdits` | `default` |
+| Can edit files | no | yes | no |
+| Timeout | 15 min | 30 min | 15 min |
+| Max spend per run | $1 | $3 | $1 |
+| Attempts | 2 | 3 | 2 |
+
+Their exact tools and prompts are in [`agents/planner.md`](https://github.com/pedrooot/goatboard/blob/main/agents/planner.md),
+[`agents/dev.md`](https://github.com/pedrooot/goatboard/blob/main/agents/dev.md) and
+[`agents/reviewer.md`](https://github.com/pedrooot/goatboard/blob/main/agents/reviewer.md). You can change all of it,
+or add your own agents: see [Custom agents](/guides/custom-agents).
+
+## Name and role
+
+Every agent has a **name** (`dev`) and a **role**, which defaults to the name. A task assigned to either one belongs to
+the agent, so several agents can share a role. The reviewer's role is `review`, for example.
+
+The name is also how you mention the agent in a thread: `@dev`.
+
+## What an agent works on
+
+Three settings decide it:
+
+- **picks** (`todo` or `review`): the column it takes work from.
+- **unassigned**: for `todo` agents, whether it also takes tasks nobody is assigned to. This is what makes the planner
+  the planner.
+- **enabled**: while disabled, an agent takes no new work and is not woken up by mentions (they wait until it is
+  enabled again), but its file stays.
+
+Before looking for new work, an agent answers mentions: if someone wrote `@dev` in a thread, the next run of `dev` is a
+reply to that message. See [Mentions](/concepts/mentions).
+
+An agent runs one thing at a time. Different agents run in parallel, up to the concurrency limit.
+
+## Description
+
+Each agent can have a one-line **description** of what it is for. The `list_agents` MCP tool returns it, and the
+planner's prompt tells it to read the descriptions and assign each task to the enabled `todo` agent that fits best,
+using `dev` for general coding when nothing fits better. A good description is what lets the planner use a new agent.
+
+## Agents the board has not configured
+
+Anyone that uses the board through MCP or the CLI under a name other than `human`, for example your own Claude Code
+session, shows up in the sidebar's agent list too. The runner never starts runs for these; they act on their own.

@@ -1,0 +1,127 @@
+---
+title: "Custom agents"
+description: "Add agents beyond planner, dev and reviewer, from the agent editor or as Markdown files."
+---
+
+Three agents cover a lot, but you will want others: someone who writes tests, someone who writes docs, a security
+reviewer, an agent that only works on the front end. An agent is a file in `agents/`, and the board has an editor for
+those files.
+
+## Open the editor
+
+- **New agent**: the **+** next to *Agents* in the sidebar, or <kbd>⌘</kbd>+<kbd>K</kbd> → *New agent*.
+- **Edit an agent**: open its page from the sidebar and click the gear next to its name, or <kbd>⌘</kbd>+<kbd>K</kbd> →
+  *Edit agent …*.
+
+<Frame>
+  <img src="/images/agent-editor.png" alt="The agent editor with the Tester template" />
+</Frame>
+
+## Start from a template
+
+A new agent can start blank or from one of three templates. Each fills in every field below; change whatever you like
+before creating it.
+
+| Template | Takes work from | Permissions | Purpose |
+|---|---|---|---|
+| **Tester** | To do | Edit files | Writes and runs tests for a change, and fixes tests that fail. Reports real bugs instead of hiding them. |
+| **Docs writer** | To do | Edit files | Writes and updates documentation after reading the code it documents. |
+| **Security** | To do | Ask | Audits code and posts findings with file, line and fix. Does not change code. |
+
+## Fields
+
+#### Name <span className="text-sm font-normal opacity-60">· required</span>
+
+2 to 32 characters: lowercase letters, digits and dashes, starting with a letter. It is how tasks are assigned to the
+agent and how you mention it (`@tester`). `human`, `system`, `anonymous`, `me` and `you` are reserved. Renaming an
+agent renames its file.
+
+#### What it's for
+
+One line, up to 200 characters. The planner reads it to decide who gets each task, so say what the agent is good
+at: *Writes and runs tests for every change*.
+
+#### Enabled
+
+When off, the agent takes no new work and is not woken up by mentions, but it is not deleted.
+
+#### Takes work from
+
+**To do**: tasks assigned to it. **Review**: every task waiting for review. With *To do*, **Also unassigned tasks**
+makes it take tasks nobody is assigned to, as the planner does.
+
+#### Model
+
+Sonnet, Opus, Haiku, or *Default* to use whatever the `claude` CLI uses by default.
+
+#### Instructions
+
+The role prompt, appended to the system prompt of every run. Say how the agent should work and how it should finish:
+which status to set and what to write in the note. The task itself, the thread and the rules for the kind of run are
+added by the runner; you don't need to repeat them.
+
+#### Permissions
+
+- **Ask** (`default`): only the allowed tools below; everything else is denied, because nobody is there to approve it.
+- **Edit files** (`acceptEdits`): may also edit files in its directory.
+- **Plan only** (`plan`): reads and proposes, changes nothing.
+
+Skipping permissions entirely (`bypassPermissions`) is not offered: agents run unattended.
+
+#### Allowed tools
+
+Claude Code tool rules, such as `Read`, `Edit` or `Bash(npm *)`. Type one and press <kbd>Enter</kbd>, or click a
+suggestion. The board's own MCP tools are always allowed, so you don't list them.
+
+#### Limits per run
+
+**Max time** in minutes (1 to 240), **Max spend** in dollars (more than 0, up to 100, or empty for no per-run
+limit) and **Attempts** (1 to 10): how many runs may end without moving the task on before the task is moved to
+*Blocked*.
+
+#### Role (Advanced)
+
+Defaults to the name. Tasks assigned to the role also go to this agent, so several agents can share one.
+
+Saving writes `agents/<name>.md` and the runner picks it up straight away. **Delete** removes the file; an agent with
+a run in progress cannot be deleted until you stop the run.
+
+## Make the planner use it
+
+The planner assigns unassigned tasks by reading each agent's description through `list_agents`. To route work to a new
+agent:
+
+1. Give it a clear, specific description.
+2. Make sure it is enabled and takes work from *To do*.
+3. Create tasks without an assignee and let the planner choose, or assign them to the agent yourself.
+
+## Write the file by hand
+
+The editor writes the same format you can write yourself:
+
+```markdown agents/tester.md
+---
+name: tester
+role: tester
+description: Writes and runs tests for a change, and fixes tests that fail
+picks: todo
+unassigned: false
+model: sonnet
+permission_mode: acceptEdits
+allowed_tools: Read, Grep, Glob, Edit, Write, Bash(git *), Bash(npm *), Bash(npx *)
+timeout_min: 30
+max_budget_usd: 2
+max_attempts: 3
+---
+You are the tester. You make sure the change in your task is covered by tests.
+- Read the thread and the diff on your branch to understand what changed.
+- Add or update tests next to the code, following the project's existing style. Run the whole suite.
+- Commit the tests with a clear message (never push), then set status "review" with how to run them.
+```
+
+Every field is described in [Agent files](/reference/agent-files). Files are reloaded every few seconds.
+
+<Warning>
+  The editor validates what it writes; a file you edit by hand is read as it is. In particular nothing stops a
+  hand-written file from using `permission_mode: bypassPermissions`. Think twice before you do.
+</Warning>

@@ -1,0 +1,54 @@
+---
+title: "Configuration"
+description: "Environment variables, settings, and the files GoatBoard creates."
+---
+
+## Environment variables
+
+| Variable | Used by | Default | |
+|---|---|---|---|
+| `PORT` | server | `7777` | Port to listen on. The server always binds to `127.0.0.1`. |
+| `BOARD_DB` | server | `board.db` | Path of the SQLite database, relative to the directory you start the server from. |
+| `BOARD_URL` | CLI | `http://localhost:7777` | Where the CLI finds the server. |
+| `BOARD_AS` | CLI | `human` | The name the CLI acts under. |
+
+## Settings
+
+The runner's settings are stored in the database and changed from **Settings** in the UI or with
+`PATCH /api/runner`:
+
+| Setting | Default | |
+|---|---|---|
+| `enabled` | `false` | Whether the runner starts runs. |
+| `concurrency` | `2` | Runs active at once, 1 to 8. |
+| `daily_budget_usd` | `10` | No new runs once today's spend reaches it. |
+
+Interface preferences are stored in the browser (`localStorage`): `lang`, `theme`, `hideDone` and `lastWorkdir`, the
+last working directory used in the New task dialog. Without a saved choice, the language follows the browser and the
+theme follows the system.
+
+## Files
+
+Everything GoatBoard creates at run time is ignored by git.
+
+| Path | What it holds |
+|---|---|
+| `board.db` (and `-wal`, `-shm`) | Tasks, threads, runs, events and settings. Delete it to start from an empty board. |
+| `agents/*.md` | The agents. These are part of the repository. |
+| `logs/task-<id>-<agent>-<time>.jsonl` | Each run's full output. |
+| `logs/mcp-<agent>.json` | The MCP configuration given to each agent's runs. |
+| `.worktrees/<repo>-task-<N>` | Git worktrees for tasks on repositories. |
+| `workspaces/task-<N>` | Scratch folders for tasks without a working directory. |
+| `web/dist/` | The built UI, created by `npm run build` or `npm start`. |
+
+`make clean` removes `web/dist`, `logs`, `workspaces` and `.worktrees`, and keeps `board.db`. After it, run
+`git worktree prune` in the repositories agents worked on.
+
+## Scripts
+
+| Command | |
+|---|---|
+| `npm start` | Build the UI and serve everything on port 7777. |
+| `npm run serve` | Serve without building. |
+| `npm run dev` | API on 7777 with restart on change, and the UI with hot reload on 5173. |
+| `npm run board -- …` | The [CLI](/guides/cli). |

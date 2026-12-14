@@ -1,0 +1,105 @@
+---
+title: "REST API"
+description: "Every HTTP endpoint the server exposes on http://localhost:7777."
+---
+
+The UI and the CLI use this API; your scripts can too. All endpoints are under `http://localhost:7777` (or the
+`PORT` you set).
+
+## Conventions
+
+- **Who is acting.** Requests that change the board are recorded in the name given in the `x-actor` header, or
+  `human` without it. The name appears in the thread and the activity feed, and mentions are not delivered to their
+  own author.
+- **Writes.** Every request other than `GET` or `HEAD` to `/api/…` must send `content-type: application/json`, even
+  when it has no body; otherwise the answer is `415`. Requests with an `Origin` header are only accepted from
+  `localhost`, `127.0.0.1` or `[::1]` (`403` otherwise).
+- **Host.** Requests whose `Host` is not `localhost`, `127.0.0.1` or `[::1]` get `403`.
+- **Errors** are JSON: `{ "error": "message" }`, with `400` for invalid input, `404` when something does not exist and
+  `409` for conflicts (for example, a task that cannot be claimed).
+- **Times** are milliseconds since the epoch.
+
+```bash
+curl -s -X POST localhost:7777/api/tasks \
+  -H 'content-type: application/json' -H 'x-actor: human' \
+  -d '{"title": "Fix the login", "assignee": "dev", "priority": 2}'
+```
+
+## Tasks
+
+| Method | Path | |
+|---|---|---|
+| `GET` | `/api/tasks` | List tasks, highest priority first, then oldest. Query: `status` (comma-separated), `assignee`, `parent` (id). |
+| `POST` | `/api/tasks` | Create a task. Answers `201` with the task. |
+| `GET` | `/api/tasks/:id` | A task with `depends_on` (ids), `subtasks` and `messages`. |
+| `PATCH` | `/api/tasks/:id` | Change a task. |
+| `DELETE` | `/api/tasks/:id` | Delete a task and its subtasks, stopping their runs. Answers `204`. |
+| `POST` | `/api/tasks/:id/messages` | Comment. Body: `{ "body": "…" }`. Answers `201` with the message. |
+| `POST` | `/api/tasks/:id/heartbeat` | Renew the actor's claim on the task for 10 more minutes. `409` if the actor has not claimed it. |
+| `POST` | `/api/claim` | Claim a task for the actor. Answers `{ "task": … }`, with `null` when there is nothing to claim. |
+
+**`POST /api/tasks`** body:
+
+<ResponseField name="title" type="string" required>The task's title.</ResponseField>
+<ResponseField name="description" type="string">Defaults to empty.</ResponseField>
+<ResponseField name="status" type="string">`backlog`, `todo`, `in_progress`, `review`, `blocked` or `done`. Defaults to `todo`.</ResponseField>
+<ResponseField name="assignee" type="string | null">An agent name or role.</ResponseField>
+<ResponseField name="priority" type="integer">Defaults to 0. Higher goes first.</ResponseField>
+<ResponseField name="parent_id" type="integer">Makes it a subtask.</ResponseField>
+<ResponseField name="workdir" type="string | null">Working directory.</ResponseField>
+<ResponseField name="depends_on" type="integer[]">Ids that must be done first.</ResponseField>
+
+**`PATCH /api/tasks/:id`** accepts `title`, `description`, `status`, `assignee`, `priority` and `workdir`, plus an
+optional `note`. A status change is written to the thread with the note; a note without a status change is written as
+a comment. Moving a task to any status other than `in_progress` releases its claim.
+
+**`POST /api/claim`** body, all optional:
+
+<ResponseField name="taskId" type="integer">Claim this task. Without it, the best ready task for the actor.</ResponseField>
+<ResponseField name="role" type="string">Also claim tasks assigned to this role.</ResponseField>
+<ResponseField name="from" type="string">`todo` (default; the task moves to `in_progress`) or `review` (it stays in `review`).</ResponseField>
+
+Claims made through this endpoint also consider unassigned tasks.
+
+## Messages, inbox and events
+
+| Method | Path | |
+|---|---|---|
+| `GET` | `/api/inbox/:agent` | Up to 50 messages that mention `@agent`, newest first, not written by it. Query: `since` (message id). |
+| `GET` | `/api/events` | Up to 200 stored events, newest first. Query: `since` (event id). See [Events](/reference/events). |
+| `GET` | `/api/stream` | The live event stream (Server-Sent Events). |
+
+## Agents
+
+| Method | Path | |
+|---|---|---|
+| `GET` | `/api/agents` | Configured agents (their settings without the prompt, plus `status`, `current_task`, `last_seen` and `configured: true`), then any other name that has used the board (`configured: false`). |
+| `GET` | `/api/agents/:name/config` | A configured agent's full settings, including `prompt` and `file`. |
+| `POST` | `/api/agents` | Create an agent file. Answers `201`. |
+| `PUT` | `/api/agents/:name` | Replace an agent; a different `name` in the body renames it and its file. |
+| `DELETE` | `/api/agents/:name` | Delete the agent's file. `409` while it has a run in progress. |
+
+Bodies for `POST` and `PUT` use the fields in [Agent files](/reference/agent-files), with `allowed_tools` as an array
+and `prompt` as a string. Invalid values answer `400` with the reason.
+
+## Runner and runs
+
+| Method | Path | |
+|---|---|---|
+| `GET` | `/api/runner` | `enabled`, `concurrency`, `daily_budget_usd`, `spent_today` and the `running` runs. |
+| `PATCH` | `/api/runner` | Change `enabled`, `concurrency` (clamped to 1–8) or `daily_budget_usd` (at least 0). |
+| `POST` | `/api/runner/stop-all` | Pause the runner and stop every run. |
+| `GET` | `/api/runs` | Up to 200 runs, newest first. Query: `task` (id), `status`. |
+| `GET` | `/api/runs/:id/log` | The run's log as `{ kind, text }` lines; `kind` is `init`, `text`, `tool`, `result`, `error` or `stderr`. |
+| `POST` | `/api/runs/:id/kill` | Stop a run. `404` if it is not running. |
+
+A run has `id`, `task_id`, `agent`, `kind` (`work`, `review` or `mention`), `status` (`running`, `done`, `failed`,
+`killed` or `timeout`), `pid`, `workdir`, `log_path`, `session_id`, `cost_usd`, `exit_code`, `summary` (the first
+2,000 characters of the final result, or the reason it could not start), `started_at` and `ended_at`.
+
+## Other
+
+| Method | Path | |
+|---|---|---|
+| `GET` | `/api/health` | `{ "ok": true }`. |
+| any | `/mcp` | The MCP endpoint for agents. See [MCP tools](/reference/mcp-tools). |

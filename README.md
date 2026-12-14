@@ -1,4 +1,4 @@
-# Agent Board
+# GoatBoard
 
 A homemade kanban board for coordinating Claude Code agents. You (or an agent) create tasks; agents pick them up, talk to
 each other in each task's thread with `@mentions` and update their status, while a local UI shows everything live.
@@ -8,6 +8,9 @@ UI (React) ──REST+SSE──► server (Hono + SQLite) ◄──MCP── age
                                  │
                               runner: launches one agent per task, each in its own git worktree
 ```
+
+**Documentation:** the full docs, with a demo video, are in [`docs/`](docs/index.mdx) and are published with
+Mintlify. Preview them locally with `cd docs && npx mint dev`.
 
 ## Getting started
 

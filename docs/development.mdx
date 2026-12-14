@@ -1,0 +1,72 @@
+---
+title: "Development"
+description: "Work on GoatBoard itself: setup, checks, tests, conventions and CI."
+---
+
+The full guide is [CONTRIBUTING.md](https://github.com/pedrooot/goatboard/blob/main/CONTRIBUTING.md); guidance for
+coding agents working on the code is in [AGENTS.md](https://github.com/pedrooot/goatboard/blob/main/AGENTS.md). This
+page is the short version.
+
+## Stack
+
+- **Node.js 24+** running TypeScript directly (type stripping): only erasable syntax, imports with the `.ts` extension,
+  no build step for the server.
+- **Hono** on `@hono/node-server`, **`node:sqlite`**, Server-Sent Events.
+- **MCP** over streamable HTTP with `@modelcontextprotocol/sdk`.
+- **React 19 + Vite** for the UI in `web/`, plain CSS with design tokens, English and Spanish, light and dark themes.
+- **`node:test`** for tests and **Biome** for linting and formatting.
+
+## Setup
+
+```bash
+git clone https://github.com/pedrooot/goatboard.git
+cd goatboard
+make setup   # npm ci, trufflehog into ~/.local/bin, and the pre-commit hook
+make dev     # API on :7777 + UI with hot reload on :5173
+```
+
+## Checks
+
+| Command | |
+|---|---|
+| `make check` | Secret scan, Biome, types, tests and build: what to run before committing. |
+| `make test` | The tests. |
+| `make coverage` | Tests with a coverage report. |
+| `make lint` / `make fmt` | Check, or format and apply safe fixes. |
+| `make typecheck` | Types for the server and the UI. |
+| `make audit` | `npm audit` on both lockfiles. |
+| `make help` | Every target. |
+
+The pre-commit hook (installed by `make setup` or `make hooks`) scans the staged changes for secrets with trufflehog,
+then runs Biome, the type checker and the tests on a copy of what you are committing.
+
+## Conventions
+
+- Board rules live in `src/db.ts` and stay atomic: a claim is one `UPDATE … RETURNING` inside `BEGIN IMMEDIATE`. Every
+  change emits an event, so the UI and the runner react.
+- Tests that touch the database set `BOARD_DB` to a temporary file before importing `db.ts`. Never point tests at the
+  real `board.db`.
+- Never launch real agents in tests or CI. To exercise the runner, put a fake `claude` first on your `PATH` that
+  prints stream-json lines.
+- Check UI changes in both themes and both languages.
+- Commits follow [Conventional Commits](https://www.conventionalcommits.org): `type(scope): summary`, at most 60
+  characters.
+
+## Continuous integration
+
+On every pull request that touches the code, CI checks the commit messages and PR title, lints (shellcheck, Biome,
+types), runs the tests with a 60% line-coverage floor, builds the UI and starts the server to check it answers, and
+audits the dependencies. A separate workflow scans for secrets with trufflehog on every pull request and push to
+`main`, and checks the workflows with zizmor when they change.
+
+## The docs
+
+These pages live in `docs/` in the repository and are built with [Mintlify](https://mintlify.com). Every statement in
+them is meant to match the code; if you change behaviour, change the page that describes it in the same pull request.
+
+To preview them locally:
+
+```bash
+cd docs
+npx mint dev
+```

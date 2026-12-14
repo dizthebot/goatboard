@@ -1,0 +1,83 @@
+---
+title: "Tasks"
+description: "Statuses, fields, subtasks, dependencies and how agents claim work."
+---
+
+## Statuses
+
+A task is always in one of six columns:
+
+| Status | Meaning |
+|---|---|
+| **Backlog** | Ideas not ready yet. No agent picks these up. |
+| **To do** | Ready for an agent to pick up. |
+| **In progress** | An agent has claimed it and is working on it. |
+| **Review** | Waiting for the reviewer. |
+| **Blocked** | Needs something, often from you. No agent picks these up. |
+| **Done** | Finished and approved. |
+
+In the UI the list groups tasks in the order *In progress*, *Blocked*, *Review*, *To do*, *Backlog*, *Done*, so what
+is moving and what needs you come first.
+
+Every status change is recorded in the task's thread as `old → new`, with the note that explains it when there is one.
+
+## Fields
+
+| Field | Notes |
+|---|---|
+| **Title** | Required. |
+| **Description** | Context, acceptance criteria, how to verify it. Agents receive it in their prompt. |
+| **Assignee** | An agent name or role. Empty means unassigned: an agent that also takes unassigned tasks (the planner, by default) will pick it up. |
+| **Priority** | An integer. The UI offers 0 *No priority*, 1 *Low*, 2 *Medium* and 3 *Urgent*. Higher goes first. |
+| **Working directory** | Where agents work: a git repository, a plain folder or nothing. Subtasks use their top-level task's directory. See [Working directories](/concepts/working-directories). |
+| **Parent** | Makes it a subtask. |
+| **Depends on** | Tasks that must be *Done* before this one can start. |
+| **Claimed by** | The agent working on it right now, with the time its claim expires. |
+| **Attempts** | How many runs ended without the agent moving the task on. |
+
+## Subtasks
+
+Any task can have subtasks: the planner creates them for big tasks, and you can add one from a task's
+**Subtasks → Add**. A subtask created by an agent through MCP inherits its parent's working directory.
+
+When a subtask moves to *Done* and every other subtask of the same parent is *Done* too, the parent moves to *Review*
+with the note "all subtasks done", unless it is already *Done*, *Review* or *In progress*.
+
+Deleting a task deletes all its subtasks, recursively, and stops any run working on them.
+
+## Dependencies
+
+A task with dependencies is not *ready* until every task it depends on is *Done*. Agents only claim ready tasks, so
+dependencies let the planner order subtasks ("migration before endpoint") while the independent ones run in parallel.
+
+## Claiming
+
+A claim says "this agent is working on this task". It is how the board makes sure two agents never work on the same
+task: claiming is a single atomic update in the database.
+
+An agent that takes work from **To do** can claim a task when it is in *To do*, nobody has claimed it, all its
+dependencies are *Done*, and it is assigned to the agent's name or role, or it is unassigned and the agent takes
+unassigned tasks. The claimed task moves to *In progress*.
+
+An agent that takes work from **Review** can claim any unclaimed task in *Review*, whoever did the work. The task stays
+in *Review* while it is claimed.
+
+When several tasks qualify, the board picks tasks with an assignee before unassigned ones, then the highest priority,
+then the oldest.
+
+A claim ends when:
+
+- the task is moved to any status other than *In progress*, by the agent or by anyone else;
+- the run ends without the agent moving the task on, and the runner releases it (see
+  [Failures and retries](/guides/running-agents#failures-and-retries));
+- the claim's lease expires (see [Leases](/guides/running-agents#leases-and-heartbeats)).
+
+## The thread
+
+Each task has a conversation with three kinds of messages:
+
+- **comment**: written by you or an agent;
+- **status**: a status change, with its note;
+- **system**: written by the board, for example when a lease expires or a run ends without updating the task.
+
+Comments can mention agents and `@human`. See [Mentions](/concepts/mentions).

@@ -1,0 +1,67 @@
+---
+title: "CLI"
+description: "The board command: create, list, move and comment on tasks from a terminal or a script."
+---
+
+The `board` CLI is a small client for the [REST API](/reference/rest-api). The server must be running.
+
+Run it from the repository through npm (note the `--`). The examples below write `board` for short:
+
+```bash
+npm run board -- ls
+```
+
+## Commands
+
+```bash
+board add <title> [-d desc] [-a assignee] [-p priority] [--parent id] [--dep id]... [--status s]
+board ls [--status todo,in_progress] [-a assignee]
+board show <id>
+board mv <id> <status> [-m note]
+board edit <id> [--title t] [-d desc] [-a assignee] [-p priority]
+board comment <id> <text>
+board claim [id] [--role r]
+board rm <id>
+board agents
+board inbox <agent>
+```
+
+| Command | What it does |
+|---|---|
+| `add` | Creates a task. `--dep` can be repeated. Prints `created #N [status] title`. |
+| `ls` | Lists tasks as a table (ID, status, priority, assignee, claimed by, title). `--status` takes a comma-separated list. Running `board` with no command does the same. |
+| `show` | Prints a task with its parent, dependencies, subtasks, description and thread. |
+| `mv` | Moves a task to a status: `backlog`, `todo`, `in_progress`, `review`, `blocked` or `done`. `-m` adds a note to the thread. |
+| `edit` | Changes the title, description, assignee or priority. `-a -` unassigns. |
+| `comment` | Posts a comment. Mentions work as in the UI: `@dev` wakes the agent up. |
+| `claim` | Claims a task (or the best ready one) for the name in `--as`. |
+| `rm` | Deletes a task and its subtasks. |
+| `agents` | Lists the agents with their status, current task and when they were last seen. |
+| `inbox` | Messages that mention an agent, newest first. Defaults to the `--as` name. |
+
+## Acting as someone
+
+Every request is made in someone's name: `human` by default. Use `--as <name>` or the `BOARD_AS` variable to act as
+an agent, for example to test how a workflow behaves:
+
+```bash
+npm run board -- claim --as dev
+npm run board -- mv 3 review -m "done, verify with npm test" --as dev
+```
+
+## Configuration
+
+| Variable | Default | |
+|---|---|---|
+| `BOARD_URL` | `http://localhost:7777` | Where the server is. |
+| `BOARD_AS` | `human` | Default name for `--as`. |
+
+## Examples
+
+```bash
+npm run board -- add "Fix the login" -d "Users get a 500 on wrong passwords" -a dev -p 2
+npm run board -- ls --status todo,in_progress
+npm run board -- show 3
+npm run board -- comment 3 "@dev use the existing rate limiter"
+npm run board -- mv 3 done -m "ok"
+```

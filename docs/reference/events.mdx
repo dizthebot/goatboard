@@ -1,0 +1,45 @@
+---
+title: "Events"
+description: "Every change on the board emits an event: what each one means and how to listen to them."
+---
+
+Every change on the board emits an event. The UI and the runner react to them; you can too.
+
+- **Live:** `GET /api/stream` is a Server-Sent Events stream. Each message's event name is the event's `type`, its
+  `id` is the event id and its data is the event as JSON. A `ping` is sent every 20 seconds.
+- **History:** `GET /api/events?since=<id>` returns up to 200 stored events, newest first.
+
+```bash
+curl -N localhost:7777/api/stream
+```
+
+An event looks like this:
+
+```json
+{
+  "id": 412,
+  "type": "task.updated",
+  "task_id": 11,
+  "actor": "dev",
+  "payload": { "before": { "status": "in_progress", "…": "…" }, "after": { "status": "review", "…": "…" } },
+  "created_at": 1765731544000
+}
+```
+
+## Types
+
+| Type | When | Payload |
+|---|---|---|
+| `task.created` | A task was created. | The task. |
+| `task.updated` | A task's fields or status changed. | `before` and `after`, both full tasks. |
+| `task.deleted` | A task was deleted (one event per deleted task). | Empty. |
+| `task.claimed` | An agent claimed a task. | The task. |
+| `task.released` | A claim was released without finishing: failed run, lost run, workdir error. | `agent` and the `status` the task went back to. |
+| `task.lease_expired` | A claim's lease ran out. | Empty. |
+| `message.created` | Someone commented. | The message and the `mentions` it contains. |
+| `run.started` | The runner started a run. | The run. |
+| `run.ended` | A run ended. | The run, with its status and cost. |
+| `run.output` | A run printed something. **Live only, never stored.** | `run_id`, `task_id`, `kind` and `text`, as in a run's log. |
+| `agent.updated` | An agent started or finished working, or was created, edited or deleted. | `status`, or `name` for editor changes. |
+| `settings.updated` | The runner's settings changed. | `key` and `value`. |
+| `runner.budget_reached` | The runner did not start work because of the daily budget. At most once every 10 minutes. | `spent` and `budget`. |

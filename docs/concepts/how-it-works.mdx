@@ -1,0 +1,82 @@
+---
+title: "How it works"
+description: "The pieces of GoatBoard and the life of a task, from creation to Done."
+---
+
+## The pieces
+
+```
+UI (React) ──REST + SSE──► server (Hono + SQLite) ◄──MCP── agents (claude -p)
+                                   │
+                                runner: launches one agent per task, each in its own git worktree
+```
+
+| Piece | What it does | Code |
+|---|---|---|
+| **Server** | Serves the REST API, a live event stream (SSE), the MCP endpoint for agents and the built UI. Listens on `127.0.0.1` only. | `src/server.ts` |
+| **Board** | The SQLite database (`board.db`) and every board rule: claims, leases, dependencies, mentions, runs. Every change emits an event. | `src/db.ts` |
+| **Runner** | Decides which agent should work on what, starts `claude -p` for it, follows its output and cleans up when it ends. | `src/runner.ts` |
+| **Agents** | One Markdown file each in `agents/`: settings in the frontmatter, role prompt in the body. | `agents/*.md`, `src/agents.ts` |
+| **MCP tools** | What an agent uses to read and change the board while it runs. | `src/mcp.ts` |
+| **UI** | Shows the board and updates live from the event stream. | `web/` |
+| **CLI** | `board`, a thin client over the REST API. | `src/cli.ts` |
+
+## The life of a task
+
+<Steps>
+  <Step title="Created">
+    You create a task in the UI, with the CLI or through the API. It starts in *To do* unless you choose another
+    column. If you leave it unassigned, the planner will take it.
+  </Step>
+  <Step title="Planned">
+    The planner claims unassigned tasks. It calls `list_agents` to see who is available and what each agent is for,
+    then either assigns the task to the agent that fits best and puts it back in *To do*, or splits it into 2–6
+    subtasks with dependencies and leaves the parent in *Blocked* with the note "waiting for subtasks". If the task is
+    ambiguous it asks `@human` and moves it to *Blocked*.
+  </Step>
+  <Step title="Worked on">
+    An agent that takes work from *To do* claims a ready task assigned to it (or to its role). Claiming moves it to
+    *In progress*. The runner prepares the working directory and starts the agent, which works, comments in the thread
+    and finally sets a status: *Review* when done, *Blocked* with a question when it needs input.
+  </Step>
+  <Step title="Reviewed">
+    An agent that takes work from *Review* claims any task waiting there; the task stays in *Review* while it is
+    claimed. The reviewer inspects the changes and sets *Done*, or
+    sends the task back to *To do* with the changes it wants; the assignee picks it up again.
+  </Step>
+  <Step title="Done">
+    When the last subtask of a parent reaches *Done*, the parent moves to *Review* by itself, so the whole feature
+    gets a final review.
+  </Step>
+</Steps>
+
+At any point anyone can write in the task's thread. Mentioning an agent wakes it up to answer; mentioning `@human`
+puts the task in your **Needs you** list. See [Mentions](/concepts/mentions).
+
+## How the runner decides
+
+The runner checks for work whenever something changes on the board, and at least every 5 seconds. On each check it:
+
+1. Returns tasks whose claim has expired to *To do* (see [Leases](/guides/running-agents#leases-and-heartbeats)).
+2. Stops if it is paused or today's spend has reached the daily budget.
+3. Goes through the enabled agents in file-name order, while fewer runs than the concurrency limit are active, and
+   skips any agent that already has a run in progress. For each agent:
+   - if someone mentioned it, it starts a run to answer that mention;
+   - otherwise it tries to claim the next task for it, and starts a run if it got one.
+
+Which task an agent gets is decided by the board, atomically, so two agents can never claim the same task. See
+[Claiming](/concepts/tasks#claiming).
+
+## What an agent run is
+
+Each run is one `claude -p` process, started in the task's working directory with:
+
+- a prompt that describes the task (title, status, parent, dependencies, subtasks, description and the last 30
+  messages of the thread) and what to do for this kind of run: **work**, **review** or **reply** to a mention;
+- the agent's role prompt, appended to the system prompt;
+- an MCP configuration that points at the board's `/mcp` endpoint with the agent's name and role, and no other MCP
+  server;
+- the agent's permission mode, allowed tools (the board's own tools are always allowed), model and per-run budget.
+
+The output is streamed as JSON, saved to `logs/`, and shown live in the task. When the process ends, the runner
+records its status and cost. See [Running agents](/guides/running-agents) for limits, failures and stopping runs.

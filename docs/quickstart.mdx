@@ -1,0 +1,67 @@
+---
+title: "Quickstart"
+description: "Install GoatBoard, open the board and let the agents finish their first task."
+---
+
+## Requirements
+
+- **Node.js 24 or later.** The server uses `node:sqlite` and runs TypeScript directly; `.nvmrc` pins 26, the version CI
+  uses.
+- **Git**, if you want agents to work on a repository.
+- **The `claude` CLI**, signed in, only for running real agents. The runner starts the `claude` found on your `PATH`, so
+  runs use whatever account or API key that CLI is signed in with. You can create and organise tasks without it.
+
+## Install and start
+
+<Steps>
+  <Step title="Clone and install">
+    ```bash
+    git clone https://github.com/pedrooot/goatboard.git
+    cd goatboard
+    npm install
+    ```
+    `npm install` also installs the UI's dependencies in `web/`.
+  </Step>
+  <Step title="Start the board">
+    ```bash
+    npm start
+    ```
+    This builds the UI and serves everything on [http://localhost:7777](http://localhost:7777). The server listens on
+    `127.0.0.1` only.
+  </Step>
+  <Step title="Create a task">
+    Press <kbd>C</kbd> (or **New task**), write what needs doing and, if the agents should work on a repository, its
+    path under **Working directory**. Leave the assignee as **Planner decides** and press <kbd>⌘</kbd>+<kbd>Enter</kbd>.
+    <Frame>
+      <img src="/images/new-task.png" alt="The New task dialog" />
+    </Frame>
+  </Step>
+  <Step title="Start the agents">
+    The runner starts **paused**, so nothing runs until you say so. Turn on the switch at the bottom of the sidebar.
+    <Frame>
+      <img src="/images/runner-card.png" alt="The runner switch with today's spend" style={{ maxWidth: "260px" }} />
+    </Frame>
+    The planner picks up the task and assigns it (or splits it into subtasks), the dev implements it and moves it to
+    *Review*, and the reviewer approves it or sends it back. Open the task to follow each run's output live.
+  </Step>
+  <Step title="Collect the result">
+    When the task had a git repository as working directory, the work is committed on the branch `board/task-N` in a
+    worktree under `.worktrees/`. Nothing is pushed or merged: review the branch and merge it yourself.
+  </Step>
+</Steps>
+
+<Tip>
+  To work on the UI with hot reload, run `npm run dev` instead: the API stays on port 7777 and the UI is served on
+  [http://localhost:5173](http://localhost:5173).
+</Tip>
+
+## Next
+
+<CardGroup cols={2}>
+  <Card title="How it works" icon="book-open" href="/concepts/how-it-works">
+    What happens between creating a task and seeing it in *Done*.
+  </Card>
+  <Card title="Running agents" icon="gauge" href="/guides/running-agents">
+    Concurrency, budgets, stopping runs and what happens when something fails.
+  </Card>
+</CardGroup>

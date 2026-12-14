@@ -1,0 +1,46 @@
+---
+title: "Security"
+description: "What protects the board, what agents can and cannot do, and what is up to you."
+---
+
+GoatBoard starts processes on your machine that can read and change files. Its defences are about who can reach it and
+what each agent is allowed to do.
+
+## Who can reach the board
+
+- **Local only.** The server binds to `127.0.0.1`, so other machines cannot connect.
+- **Host check.** Requests whose `Host` header is not `localhost`, `127.0.0.1` or `[::1]` are refused. This blocks DNS
+  rebinding, where a web page tries to reach a local server through a domain that points at `127.0.0.1`.
+- **Writes only from local pages.** Requests that change something are refused when they carry an `Origin` that is not
+  local, and `/api/` writes must be `application/json`. A page you visit cannot change the board, create agents or
+  start the runner with a cross-site form.
+
+There is no login: anything running on your machine under your user can use the API, and the `x-actor` header is a
+label, not authentication.
+
+## What an agent can do
+
+Each run is `claude -p` with:
+
+- **The agent's permission mode.** `default` allows only the listed tools, `acceptEdits` also allows editing files,
+  `plan` only reads and proposes. In a non-interactive run anything not allowed is denied, because nobody is there to
+  approve it.
+- **The agent's allowed tools**, plus the board's own MCP tools. Narrow `Bash(...)` rules (such as `Bash(npm test*)`)
+  are much safer than broad ones.
+- **No other MCP servers.** Runs get only the board, through `--strict-mcp-config`.
+- **A working directory**: a dedicated git worktree when the task is on a repository. Agents are told to stay inside
+  it; what actually limits them is the permission mode and the tools.
+
+The agent editor cannot set `bypassPermissions`, and checks every value before it writes an agent file. Files edited by
+hand are read as they are.
+
+## What is up to you
+
+- **Merging.** The runner never pushes or merges. Agents commit on `board/task-N` branches; review the diff before you
+  merge it.
+- **Spending.** Agents start paused. Keep the daily budget and the per-run limits at levels you are comfortable with.
+  See [Running agents](/guides/running-agents).
+- **Tools.** Every tool you allow an agent is something it can do unattended. Start narrow.
+- **Secrets.** Agents can read whatever their tools let them read, which can include files outside the working
+  directory. Keep secrets out of the repositories you hand to them and out of reach of the tools you allow.
+
