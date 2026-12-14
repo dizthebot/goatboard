@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { after, describe, test } from "node:test";
 
 // mcp.ts imports db.ts, which opens its database on import.
-const dir = mkdtempSync(join(tmpdir(), "agent-board-mcp-"));
+const dir = mkdtempSync(join(tmpdir(), "goatboard-mcp-"));
 process.env.BOARD_DB = join(dir, "board.db");
 const { checkStatusChange } = await import("./mcp.ts");
 after(() => rmSync(dir, { recursive: true, force: true }));

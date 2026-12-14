@@ -255,7 +255,7 @@ if (existsSync(dist)) {
 
 const port = Number(process.env.PORT ?? 7777);
 serve({ fetch: app.fetch, port, hostname: "127.0.0.1" }, () => {
-  console.log(`agent-board on http://localhost:${port}`);
+  console.log(`GoatBoard on http://localhost:${port}`);
   console.log(`Open http://localhost:${port}/?token=${BOARD_TOKEN} to sign the browser in (once per browser).`);
   runner.startRunner(port);
 });

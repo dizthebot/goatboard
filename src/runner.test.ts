@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { after, describe, test } from "node:test";
 
 // runner.ts imports db.ts, which opens its database on import.
-const dir = mkdtempSync(join(tmpdir(), "agent-board-test-"));
+const dir = mkdtempSync(join(tmpdir(), "goatboard-test-"));
 process.env.BOARD_DB = join(dir, "board.db");
 const { agentEnv, parseLine } = await import("./runner.ts");
 const { loadAgents } = await import("./agents.ts");

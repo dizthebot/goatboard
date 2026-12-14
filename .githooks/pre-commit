@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Pre-commit hook for agent-board. The checks run on a copy of the tree being
+# Pre-commit hook for GoatBoard. The checks run on a copy of the tree being
 # committed, not on unstaged edits or untracked files.
 #
 
@@ -21,7 +21,7 @@ failed() {
 HOOK_DIR=$(cd "$(dirname "$0")" && pwd) || exit 1
 REPO_ROOT=$(git rev-parse --show-toplevel) || exit 1
 GIT_DIR_ABS=$(git rev-parse --absolute-git-dir) || exit 1
-SNAPSHOT="$GIT_DIR_ABS/agent-board-pre-commit"
+SNAPSHOT="$GIT_DIR_ABS/goatboard-pre-commit"
 SNAPSHOT_INDEX="$SNAPSHOT.index"
 
 cleanup() { rm -rf "$SNAPSHOT" "$SNAPSHOT_INDEX"; }

@@ -39,7 +39,7 @@ export function checkStatusChange(task: Pick<board.Task, "id" | "claimed_by">, s
 /** One MCP server per request (stateless). `trusted` is the person; otherwise an agent run, held to checkStatusChange. */
 function buildServer(agent: string, role: string, trusted: boolean) {
   const s = new McpServer(
-    { name: "agent-board", version: "0.1.0" },
+    { name: "goatboard", version: "0.1.0" },
     {
       instructions: `Shared task board for a team of agents. You are "${agent}" (role: ${role}).
 Workflow: claim a task → work on it → leave short progress comments → set the final status (review/done/blocked) with a note.

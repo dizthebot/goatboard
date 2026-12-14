@@ -7,7 +7,7 @@ import { after, beforeEach, describe, test } from "node:test";
 import type { BoardEvent, Status, TaskType } from "./db.ts";
 
 // db.ts opens its database on import: point it at a throwaway file first.
-const dir = mkdtempSync(join(tmpdir(), "agent-board-test-"));
+const dir = mkdtempSync(join(tmpdir(), "goatboard-test-"));
 process.env.BOARD_DB = join(dir, "board.db");
 const board = await import("./db.ts");
 after(() => rmSync(dir, { recursive: true, force: true }));

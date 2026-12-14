@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { after, describe, test } from "node:test";
 import { COOKIE, identify, issueRunToken, loadBoardToken, revokeRunToken, secretOf } from "./auth.ts";
 
-const dir = mkdtempSync(join(tmpdir(), "agent-board-auth-"));
+const dir = mkdtempSync(join(tmpdir(), "goatboard-auth-"));
 after(() => rmSync(dir, { recursive: true, force: true }));
 
 describe("board token", () => {

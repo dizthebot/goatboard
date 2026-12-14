@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { after, beforeEach, describe, test } from "node:test";
 import { agentSummaries, deleteAgent, loadAgents, saveAgent, serializeAgent, validateAgent } from "./agents.ts";
 
-const root = mkdtempSync(join(tmpdir(), "agent-board-agents-"));
+const root = mkdtempSync(join(tmpdir(), "goatboard-agents-"));
 after(() => rmSync(root, { recursive: true, force: true }));
 let dir = "";
 let n = 0;

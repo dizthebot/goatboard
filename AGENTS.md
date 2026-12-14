@@ -5,7 +5,7 @@ others) working on this project.
 
 ## Project overview
 
-**agent-board** (repository: goatboard) is a local kanban board for
+**GoatBoard** (repository and package name: `goatboard`) is a local kanban board for
 coordinating coding agents. People or agents create tasks; agents claim them,
 talk to each other in each task's thread with `@mentions`, and move them across
 the columns. A runner launches `claude -p` for each task in its own git

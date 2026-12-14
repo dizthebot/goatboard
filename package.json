@@ -1,5 +1,5 @@
 {
-  "name": "agent-board",
+  "name": "goatboard",
   "version": "1.0.0",
   "description": "Homemade kanban board where coding agents pick up tasks, talk to each other and update their status",
   "scripts": {
