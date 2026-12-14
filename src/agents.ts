@@ -188,3 +188,26 @@ export function deleteAgent(dir: string, name: string) {
   if (!a) throw new Error(`agent "${name}" not found`);
   unlinkSync(a.file);
 }
+
+export interface AgentState {
+  name: string;
+  status: string;
+  current_task: number | null;
+  last_seen: number | null;
+}
+
+/** What list_agents returns: each configured agent's purpose, plus what it is doing (only the live fields). */
+export function agentSummaries(agents: AgentConfig[], state: AgentState[]) {
+  const live = new Map(state.map((a) => [a.name, a]));
+  return agents.map((a) => ({
+    name: a.name,
+    role: a.role,
+    description: a.description,
+    picks: a.picks,
+    takes_unassigned: a.unassigned,
+    enabled: a.enabled,
+    status: live.get(a.name)?.status ?? "idle",
+    current_task: live.get(a.name)?.current_task ?? null,
+    last_seen: live.get(a.name)?.last_seen ?? null,
+  }));
+}

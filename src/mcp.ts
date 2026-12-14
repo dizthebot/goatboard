@@ -1,7 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { z } from "zod";
-import { AGENTS_DIR, loadAgents } from "./agents.ts";
+import { AGENTS_DIR, type AgentState, agentSummaries, loadAgents } from "./agents.ts";
 import * as board from "./db.ts";
 
 const ok = (data: unknown) => ({ content: [{ type: "text" as const, text: typeof data === "string" ? data : JSON.stringify(data, null, 2) }] });
@@ -140,16 +140,7 @@ Never leave a task you claimed in in_progress when you stop.`,
       inputSchema: {},
     },
     wrap(() => {
-      const state = new Map((board.listAgents() as { name: string }[]).map((a) => [a.name, a]));
-      return loadAgents(AGENTS_DIR).map((a) => ({
-        name: a.name,
-        role: a.role,
-        description: a.description,
-        picks: a.picks,
-        takes_unassigned: a.unassigned,
-        enabled: a.enabled,
-        ...(state.get(a.name) ?? {}),
-      }));
+      return agentSummaries(loadAgents(AGENTS_DIR), board.listAgents() as unknown as AgentState[]);
     }),
   );
 

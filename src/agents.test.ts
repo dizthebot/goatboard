@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, beforeEach, describe, test } from "node:test";
-import { deleteAgent, loadAgents, saveAgent, serializeAgent, validateAgent } from "./agents.ts";
+import { agentSummaries, deleteAgent, loadAgents, saveAgent, serializeAgent, validateAgent } from "./agents.ts";
 
 const root = mkdtempSync(join(tmpdir(), "agent-board-agents-"));
 after(() => rmSync(root, { recursive: true, force: true }));
@@ -98,5 +98,21 @@ describe("saving agents", () => {
     deleteAgent(dir, "tester");
     assert.deepEqual(loadAgents(dir), []);
     assert.throws(() => deleteAgent(dir, "tester"), /not found/);
+  });
+});
+
+describe("list_agents", () => {
+  test("keeps the configured role and adds only live state", () => {
+    saveAgent(dir, { ...tester, role: "qa" });
+    const [a] = agentSummaries(loadAgents(dir), [{ name: "tester", status: "working", current_task: 7, last_seen: 1, role: null } as never]);
+    assert.equal(a.role, "qa");
+    assert.equal(a.description, "Writes and runs tests");
+    assert.equal(a.status, "working");
+    assert.equal(a.current_task, 7);
+  });
+
+  test("an agent that never ran is idle", () => {
+    saveAgent(dir, tester);
+    assert.equal(agentSummaries(loadAgents(dir), [])[0].status, "idle");
   });
 });
