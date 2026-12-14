@@ -166,3 +166,7 @@ make check   # secrets, Biome, types, tests and build
 
 Node.js runs the TypeScript directly; the UI is React 19 + Vite. Branch workflow, commit convention and CI are in
 [CONTRIBUTING.md](CONTRIBUTING.md); guidance for coding agents working on this repository is in [AGENTS.md](AGENTS.md).
+
+## License
+
+GoatBoard is licensed under the [Apache License 2.0](LICENSE). Security issues: see [SECURITY.md](SECURITY.md).

@@ -17,8 +17,8 @@
     "postinstall": "npm --prefix web install"
   },
   "keywords": [],
-  "author": "",
-  "license": "ISC",
+  "author": "Pedro Martín González",
+  "license": "Apache-2.0",
   "type": "module",
   "dependencies": {
     "@hono/node-server": "^2.1.11",
@@ -38,5 +38,13 @@
   },
   "engines": {
     "node": ">=24"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/pedrooot/goatboard.git"
+  },
+  "homepage": "https://github.com/pedrooot/goatboard#readme",
+  "bugs": {
+    "url": "https://github.com/pedrooot/goatboard/issues"
   }
 }
