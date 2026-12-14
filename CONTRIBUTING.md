@@ -27,13 +27,6 @@ then runs Biome, the type checker and the tests on a copy of what you are
 committing. `shellcheck` is optional locally (`brew install shellcheck`); CI
 runs it on `scripts/` and `.githooks/`.
 
-### Dev Container
-
-`.devcontainer/devcontainer.json` provides Node.js 26 for VS Code Dev Containers
-or GitHub Codespaces and forwards ports 7777 and 5173. It runs
-`make install tools` when the container is created but not `make hooks`: run it
-yourself if you want the pre-commit checks.
-
 ## Development workflow
 
 ### 1. Create a branch
@@ -50,7 +43,6 @@ make dev        # API on :7777 + UI with hot reload on :5173
 
 - **Formatting and lint**: Biome (`biome.json`) covers the server and the UI.
   `make fmt` formats and applies safe fixes, `make lint` checks like CI does.
-  Editors with the Biome extension format on save (`.vscode/settings.json`).
 - **Types**: `make typecheck` checks `src/` and `web/`.
 - **Tests**: `node:test`, next to the code as `src/**/*.test.ts`. Tests that
   touch the database point `BOARD_DB` at a temporary file before importing

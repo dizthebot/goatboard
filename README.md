@@ -1,104 +1,106 @@
 # Agent Board
 
-Tablero kanban casero para coordinar agentes de Claude Code: tú (o un agente) creas tareas, los agentes las cogen,
-se hablan por el hilo de cada tarea con `@menciones`, actualizan el estado y una UI local lo muestra en directo.
+A homemade kanban board for coordinating Claude Code agents. You (or an agent) create tasks; agents pick them up, talk to
+each other in each task's thread with `@mentions` and update their status, while a local UI shows everything live.
 
 ```
-UI (React) ──REST+SSE──► servidor (Hono + SQLite) ◄──MCP── agentes (claude -p)
+UI (React) ──REST+SSE──► server (Hono + SQLite) ◄──MCP── agents (claude -p)
                                  │
-                              runner: lanza un agente por tarea, en un git worktree propio
+                              runner: launches one agent per task, each in its own git worktree
 ```
 
-## Arrancar
+## Getting started
 
 ```bash
-npm install          # instala también web/
-npm start            # compila la UI y sirve todo en http://localhost:7777
-# o, para desarrollar la UI con recarga en caliente:
-npm run dev          # API en :7777 + UI en http://localhost:5173
+npm install          # also installs web/
+npm start            # builds the UI and serves everything on http://localhost:7777
+# or, to work on the UI with hot reload:
+npm run dev          # API on :7777 + UI on http://localhost:5173
 ```
 
-El **runner arranca en pausa**. Actívalo con el interruptor de la cabecera cuando quieras que los agentes trabajen solos.
+The **runner starts paused**. Turn it on with the switch in the header when you want the agents to work on their own.
 
-## Flujo por defecto
+The UI is available in English and Spanish, with light, dark and system themes.
 
-| Columna | Quién la mueve |
+## Default workflow
+
+| Column | Who moves it |
 |---|---|
-| **To do** sin asignar | `planner` la coge: si es pequeña la asigna a `dev`; si es grande crea subtareas (con dependencias) y deja la padre en *Blocked* |
-| **To do** asignada a `dev` | `dev` la coge → *In progress* → trabaja en el worktree, hace commit → *Review* (o *Blocked* + `@human` si duda) |
-| **Review** | `reviewer` mira el diff: *Done* o vuelve a *To do* con lo que hay que cambiar |
-| Padre con subtareas | pasa sola a *Review* cuando todas las subtareas están *Done* |
+| **To do**, unassigned | `planner` picks it up: a small task is assigned to `dev`; a large one is split into subtasks (with dependencies) and the parent is left in *Blocked* |
+| **To do**, assigned to `dev` | `dev` picks it up → *In progress* → works in the worktree, commits → *Review* (or *Blocked* + `@human` when in doubt) |
+| **Review** | `reviewer` reads the diff: *Done*, or back to *To do* with what needs to change |
+| Parent with subtasks | moves to *Review* on its own once every subtask is *Done* |
 
-- **Dependencias**: una tarea no se coge hasta que las que necesita estén en *Done*.
-- **Menciones**: `@dev`, `@planner`, `@reviewer` en un comentario despiertan a ese agente para que conteste en el hilo.
-  `@human` aparece en la bandeja **@human** de la UI.
-- **Directorio de trabajo**: si es un repo git, cada tarea principal tiene su worktree en `.worktrees/<repo>-task-N`,
-  en la rama `board/task-N`, que comparten sus subtareas y la revisión. Nunca se hace push ni merge: eso lo decides tú.
-  Si no indicas directorio, se usa `workspaces/task-N`.
+- **Dependencies**: a task is not picked up until the tasks it depends on are *Done*.
+- **Mentions**: `@dev`, `@planner` or `@reviewer` in a comment wakes that agent up to answer in the thread.
+  `@human` shows up in the UI's **@human** inbox.
+- **Working directory**: if it is a git repository, each root task gets its own worktree at `.worktrees/<repo>-task-N`,
+  on branch `board/task-N`, shared by its subtasks and its review. Nothing is ever pushed or merged: that is up to you.
+  Without a directory, `workspaces/task-N` is used.
 
-## Agentes
+## Agents
 
-Cada fichero de `agents/*.md` es un agente; se recargan solos al guardar. En el frontmatter:
+Each file in `agents/*.md` is an agent; they reload on save. Frontmatter fields:
 
-| Campo | Qué es |
+| Field | What it is |
 |---|---|
-| `name`, `role` | identidad; las tareas asignadas a cualquiera de los dos son suyas |
-| `picks` | `todo` o `review`: de qué columna coge trabajo |
-| `unassigned` | `true` = también coge tareas sin asignar |
+| `name`, `role` | identity; tasks assigned to either one are theirs |
+| `picks` | `todo` or `review`: which column it takes work from |
+| `unassigned` | `true` = also picks up unassigned tasks |
 | `model` | `sonnet`, `opus`, … |
-| `permission_mode`, `allowed_tools` | permisos de `claude -p` (lo que no está permitido se deniega solo) |
-| `timeout_min`, `max_budget_usd`, `max_attempts` | límites por ejecución; tras `max_attempts` fallos la tarea pasa a *Blocked* |
-| `enabled` | `false` para desactivarlo |
+| `permission_mode`, `allowed_tools` | `claude -p` permissions (anything not allowed is denied automatically) |
+| `timeout_min`, `max_budget_usd`, `max_attempts` | per-run limits; after `max_attempts` failures the task moves to *Blocked* |
+| `enabled` | `false` to turn it off |
 
-El cuerpo del fichero es su prompt de rol.
+The body of the file is its role prompt.
 
-## Seguridad y límites
+## Safety and limits
 
-- El servidor solo escucha en `127.0.0.1` y rechaza peticiones con otro `Host`.
-- En la cabecera: cuántos agentes van a la vez, el presupuesto diario en USD (al alcanzarlo no se lanzan más agentes)
-  y **Parar todo**. Cada ejecución tiene además su botón **Parar** (la tarea pasa a *Blocked*).
-- Plazos: el runner renueva la tarea cogida cada minuto; si un agente muere, a los 10 min la tarea vuelve a *To do*.
-  Si reinicias el servidor, las ejecuciones que estaban en marcha se dan por perdidas y sus tareas se liberan.
-- Bucles de menciones: como mucho 5 despertares por agente y tarea; después se avisa a `@human`.
+- The server only listens on `127.0.0.1` and rejects requests with any other `Host`.
+- In the header: how many agents run at once, the daily budget in USD (once reached, no more agents are launched)
+  and **Stop all**. Each run also has its own **Stop** button (the task moves to *Blocked*).
+- Leases: the runner renews a claimed task every minute; if an agent dies, the task goes back to *To do* after 10 minutes.
+  When the server restarts, runs that were in progress are marked as lost and their tasks are released.
+- Mention loops: at most 5 wake-ups per agent and task; after that `@human` is notified.
 
-## Usarlo desde fuera
+## Using it from outside
 
-**CLI** (con el servidor en marcha):
+**CLI** (with the server running):
 
 ```bash
-npm run board -- add "Arreglar el login" -d "..." -a dev -p 2
+npm run board -- add "Fix the login" -d "..." -a dev -p 2
 npm run board -- ls --status todo,in_progress
 npm run board -- show 3
-npm run board -- comment 3 "@dev usa la librería X"
+npm run board -- comment 3 "@dev use library X"
 npm run board -- mv 3 done -m "ok"
 ```
 
-**Desde tu sesión de Claude Code** (para trabajar tú con el tablero o como un agente más):
+**From your own Claude Code session** (to work with the board yourself, or as one more agent):
 
 ```bash
-claude mcp add --transport http board "http://127.0.0.1:7777/mcp?agent=yo"
+claude mcp add --transport http board "http://127.0.0.1:7777/mcp?agent=me"
 ```
 
-Herramientas MCP: `whoami`, `list_tasks`, `get_task`, `claim_task`, `update_task`, `comment`, `create_task`,
+MCP tools: `whoami`, `list_tasks`, `get_task`, `claim_task`, `update_task`, `comment`, `create_task`,
 `heartbeat`, `inbox`, `list_agents`.
 
-## Desarrollo
+## Development
 
 ```bash
-make setup   # dependencias, trufflehog y el hook de pre-commit
-make dev     # API en :7777 + UI con recarga en caliente en :5173
-make check   # secretos, Biome, tipos, tests y build
-make help    # todos los objetivos
+make setup   # dependencies, trufflehog and the pre-commit hook
+make dev     # API on :7777 + UI with hot reload on :5173
+make check   # secrets, Biome, types, tests and build
+make help    # every target
 ```
 
-Flujo de ramas, convención de commits y qué comprueba CI: [CONTRIBUTING.md](CONTRIBUTING.md).
-Guía para agentes que tocan el código del tablero: [AGENTS.md](AGENTS.md).
+Branch workflow, commit convention and what CI checks: [CONTRIBUTING.md](CONTRIBUTING.md).
+Guidance for agents working on the board's own code: [AGENTS.md](AGENTS.md).
 
-## Ficheros
+## Files
 
-- `src/db.ts`: SQLite (`board.db`), reglas del tablero y eventos
-- `src/server.ts`: API REST, SSE, MCP y la UI compilada
-- `src/mcp.ts`: herramientas MCP para los agentes
-- `src/runner.ts`: lanza y vigila los `claude -p`, worktrees, reintentos, límites y logs (`logs/*.jsonl`)
-- `src/cli.ts`: CLI `board`
+- `src/db.ts`: SQLite (`board.db`), board rules and events
+- `src/server.ts`: REST API, SSE, MCP and the built UI
+- `src/mcp.ts`: MCP tools for the agents
+- `src/runner.ts`: launches and watches the `claude -p` runs: worktrees, retries, limits and logs (`logs/*.jsonl`)
+- `src/cli.ts`: the `board` CLI
 - `web/`: UI (Vite + React)
