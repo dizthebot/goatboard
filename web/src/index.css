@@ -2315,3 +2315,7 @@ code {
   padding: 10px 12px;
   margin: 12px 0 20px;
 }
+
+.plain-input.model-input {
+  width: 230px;
+}

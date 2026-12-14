@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, beforeEach, describe, test } from "node:test";
@@ -21,6 +21,39 @@ const tester = {
   max_budget_usd: 1.5,
   prompt: "You write tests.\n\n---\nA rule after a separator line.",
 };
+
+describe("engines", () => {
+  test("claude by default; codex keeps its sandbox; danger-full-access is refused", () => {
+    assert.equal(validateAgent({ name: "x1" }).engine, "claude");
+    const c = validateAgent({ name: "x1", engine: "codex", sandbox: "read-only" });
+    assert.equal(c.engine, "codex");
+    assert.equal(c.sandbox, "read-only");
+    assert.equal(validateAgent({ name: "x1", sandbox: "read-only" }).sandbox, undefined, "sandbox only applies to codex");
+    assert.equal(validateAgent({ name: "x1", engine: "codex", max_budget_usd: 2 }).max_budget_usd, undefined, "codex has no spend limit");
+    assert.throws(() => validateAgent({ name: "x1", engine: "gemini" as "codex" }), /engine/);
+    assert.throws(() => validateAgent({ name: "x1", engine: "codex", sandbox: "danger-full-access" as "read-only" }), /sandbox/);
+  });
+
+  test("engine and sandbox survive a save and reload", () => {
+    const d = mkdtempSync(join(tmpdir(), "agents-"));
+    try {
+      saveAgent(d, { name: "cx", engine: "codex", sandbox: "workspace-write", model: "gpt-x" });
+      const [a] = loadAgents(d);
+      assert.equal(a.engine, "codex");
+      assert.equal(a.sandbox, "workspace-write");
+      assert.match(serializeAgent(validateAgent({ name: "cl" })), /^(?![\s\S]*engine:)/, "claude agents keep their files unchanged");
+      writeFileSync(join(d, "bad.md"), "---\nname: bad\nengine: codex\nsandbox: danger-full-access\n---\n");
+      writeFileSync(join(d, "odd.md"), "---\nname: odd\nengine: gemini\n---\n");
+      assert.deepEqual(
+        loadAgents(d).map((x) => x.name),
+        ["cx"],
+        "hand-edited files with an unknown engine or sandbox are skipped",
+      );
+    } finally {
+      rmSync(d, { recursive: true, force: true });
+    }
+  });
+});
 
 describe("validateAgent", () => {
   test("fills the defaults", () => {

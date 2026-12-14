@@ -32,13 +32,14 @@ Each agent has a timeout (`timeout_min`), an optional spend limit per run (`max_
 `--max-budget-usd`) and a number of attempts (`max_attempts`). See [Agent files](/reference/agent-files).
 
 The cost of each run is the `total_cost_usd` that the `claude` CLI reports at the end of the run. A run that did not
-report a cost counts as zero.
+report a cost counts as zero. Codex reports tokens, not cost, so [Codex](/guides/codex) runs always count as zero and
+have no spend limit per run.
 
 ## Following a run
 
 Open a task to see its runs. A running one streams its output live: the agent's messages, every tool it calls (board
 tools appear as `board.<tool>`), failed tool results, and a final line with the result, the cost and the number of
-turns. The full output is saved as JSON lines in `logs/task-<id>-<agent>-<timestamp>.jsonl`.
+turns (for Codex runs, the tokens used). The full output is saved as JSON lines in `logs/task-<id>-<agent>-<timestamp>.jsonl`.
 
 The **Running** view lists every task an agent is on right now.
 
@@ -48,7 +49,7 @@ The **Running** view lists every task an agent is on right now.
   by human", and the stop does not count as a failed attempt.
 - **Stop all**, on the runner card, pauses the runner and stops every run.
 
-Stopping sends `SIGTERM` to the `claude` process, and `SIGKILL` 5 seconds later if it is still alive.
+Stopping sends `SIGTERM` to the `claude` or `codex` process, and `SIGKILL` 5 seconds later if it is still alive.
 
 ## Failures and retries
 

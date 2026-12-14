@@ -50,7 +50,7 @@ then runs Biome, the type checker and the tests on a copy of what you are commit
 - Tests that touch the database set `BOARD_DB` to a temporary file before importing `db.ts`. Never point tests at the
   real `board.db`.
 - Never launch real agents in tests or CI. To exercise the runner, put a fake `claude` first on your `PATH` that
-  prints stream-json lines.
+  prints stream-json lines, or a fake `codex` that prints `exec --json` events.
 - Check UI changes in both themes and both languages.
 - Commits follow [Conventional Commits](https://www.conventionalcommits.org): `type(scope): summary`, at most 60
   characters.

@@ -13,7 +13,11 @@ export interface AgentConfig {
   picks: "todo" | "review";
   /** also take todo tasks nobody is assigned to */
   unassigned: boolean;
+  /** which coding agent CLI runs it */
+  engine: Engine;
   model?: string;
+  /** Codex only: how far its shell commands may reach. Defaults from permission_mode (see sandboxFor). */
+  sandbox?: Sandbox;
   permission_mode: string;
   allowed_tools: string[];
   timeout_min: number;
@@ -32,6 +36,17 @@ export const PERMISSION_MODES = ["default", "acceptEdits", "plan"] as const;
  * could reach `claude` as a command-line flag.
  */
 export const TOOL_PATTERN = /^[A-Za-z_][\w-]*(\([^\r\n,]+\))?$/;
+
+/** The CLIs an agent can run on: Claude Code (`claude -p`) or OpenAI Codex (`codex exec`). */
+export const ENGINES = ["claude", "codex"] as const;
+export type Engine = (typeof ENGINES)[number];
+/** Codex sandbox modes. danger-full-access is left out on purpose, like bypassPermissions. */
+export const SANDBOXES = ["read-only", "workspace-write"] as const;
+export type Sandbox = (typeof SANDBOXES)[number];
+
+/** The sandbox a Codex agent runs in: its own setting, or one that matches its permission mode. */
+export const sandboxFor = (a: Pick<AgentConfig, "sandbox" | "permission_mode">): Sandbox =>
+  a.sandbox ?? (a.permission_mode === "acceptEdits" ? "workspace-write" : "read-only");
 /** Names that already mean something on the board. */
 const RESERVED = new Set(["human", "system", "anonymous", "me", "you"]);
 
@@ -54,7 +69,10 @@ function parse(file: string): AgentConfig {
     description: fm.description || "",
     picks: fm.picks === "review" ? "review" : "todo",
     unassigned: bool(fm.unassigned, false),
+    // raw values: validateAgent rejects anything that is not a known engine or sandbox
+    engine: (fm.engine || "claude") as Engine,
     model: fm.model || undefined,
+    sandbox: (fm.sandbox || undefined) as Sandbox | undefined,
     permission_mode: fm.permission_mode || "acceptEdits",
     allowed_tools: (fm.allowed_tools || "")
       .split(",")
@@ -121,6 +139,11 @@ export function validateAgent(input: Partial<AgentInput>): AgentInput {
   const role = str(input.role).toLowerCase() || name;
   if (!/^[a-z][a-z0-9-]{0,31}$/.test(role)) throw new Error("role: lowercase letters, digits and dashes");
 
+  const engine = str(input.engine) || "claude";
+  if (!(ENGINES as readonly string[]).includes(engine)) throw new Error(`engine must be one of ${ENGINES.join(", ")}`);
+  const sandbox = str(input.sandbox);
+  if (sandbox && !(SANDBOXES as readonly string[]).includes(sandbox)) throw new Error(`sandbox must be one of ${SANDBOXES.join(", ")}`);
+
   const model = str(input.model);
   if (model && !/^[a-z0-9][a-z0-9.\-[\]]{1,63}$/i.test(model)) throw new Error("model: an alias such as sonnet, or a model id");
   const permission_mode = str(input.permission_mode) || "acceptEdits";
@@ -149,11 +172,14 @@ export function validateAgent(input: Partial<AgentInput>): AgentInput {
     description: oneLine("description", str(input.description), 200),
     picks: input.picks === "review" ? "review" : "todo",
     unassigned: !!input.unassigned,
+    engine: engine as Engine,
     model: model || undefined,
+    sandbox: engine === "codex" && sandbox ? (sandbox as Sandbox) : undefined,
     permission_mode,
     allowed_tools: [...new Set(tools)],
     timeout_min: int("timeout_min", input.timeout_min, 1, 240, 30),
-    max_budget_usd,
+    // codex has no spend limit per run, so one would only mislead
+    max_budget_usd: engine === "codex" ? undefined : max_budget_usd,
     max_attempts: int("max_attempts", input.max_attempts, 1, 10, 3),
     enabled: input.enabled !== false,
     prompt,
@@ -168,7 +194,9 @@ export function serializeAgent(a: AgentInput): string {
     a.description && `description: ${a.description}`,
     `picks: ${a.picks}`,
     `unassigned: ${a.unassigned}`,
+    a.engine !== "claude" && `engine: ${a.engine}`,
     a.model && `model: ${a.model}`,
+    a.sandbox && `sandbox: ${a.sandbox}`,
     `permission_mode: ${a.permission_mode}`,
     a.allowed_tools.length > 0 && `allowed_tools: ${a.allowed_tools.join(", ")}`,
     `timeout_min: ${a.timeout_min}`,

@@ -41,6 +41,7 @@
           "guides/custom-agents",
           "guides/running-agents",
           "guides/cli",
+          "guides/codex",
           "guides/claude-code"
         ]
       },

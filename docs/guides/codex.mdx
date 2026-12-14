@@ -1,0 +1,98 @@
+---
+title: "Codex agents"
+description: "Run an agent on OpenAI Codex instead of Claude Code: setup, sandbox, what changes and what does not."
+---
+
+Every agent runs on an **engine**: Claude Code (`claude -p`, the default) or OpenAI Codex (`codex exec`). An agent
+on Codex takes work, reads and writes the board through MCP, and appears in the UI like any other agent. Agents on
+different engines can share a board, and even a task: a Codex `dev` can be reviewed by a Claude `reviewer`.
+
+## Set up
+
+1. Install the Codex CLI and sign in, so that `codex` is on the `PATH` the board runs with. The runner starts that
+   `codex`, with whatever account or API key it is signed in with. The flags and settings below were checked
+   against `codex-cli` 0.177.4.
+2. Create or edit an agent, and choose **Codex** under **Engine**. In an agent file, set `engine: codex`.
+
+```markdown agents/codex-dev.md
+---
+name: codex-dev
+description: Implements tasks with OpenAI Codex
+engine: codex
+sandbox: workspace-write
+---
+You are a developer. Implement the task in your working directory, run the tests, commit (never push) and move the
+task to "review".
+```
+
+If `codex` is not installed, the run fails as soon as it starts with `spawn error: spawn codex ENOENT` in its summary,
+and counts as a failed attempt.
+
+## What is different
+
+| | Claude Code | Codex |
+|---|---|---|
+| What may it do | `permission_mode` and `allowed_tools` | `sandbox`: `read-only` or `workspace-write` |
+| Model | `sonnet`, `opus`, `haiku` or a model id | a model id, or Codex's default |
+| Role prompt | appended to the system prompt | placed at the start of the prompt |
+| Spend limit per run | `max_budget_usd` | not available |
+| Cost | reported, counts towards the daily budget | not reported, does not count |
+
+### Sandbox
+
+Codex does not use tool rules. It runs the model's shell commands inside a sandbox:
+
+- **`read-only`**: reads files and runs commands, but cannot write to disk.
+- **`workspace-write`**: may also write inside the working directory. Network access for commands stays off, because
+  board runs ignore your Codex configuration, which is where it could be turned on.
+
+Without a `sandbox`, an agent gets `workspace-write` if its `permission_mode` is `acceptEdits` and `read-only`
+otherwise. `danger-full-access` cannot be set.
+
+The sandbox limits writes and network, not reads: a Codex agent can read any file your user can, including
+`board.token` and the run logs, which Claude Code agents are denied. To keep the board token out of reach, start the
+board with the `BOARD_TOKEN` variable set and delete `board.token`: agents do not receive the board's own variables.
+
+When the task's working directory is a git worktree, its commits are written to the main repository's `.git`, which
+is outside the working directory. A `workspace-write` agent is given write access to that directory too, so it can
+commit.
+
+### Cost and budget
+
+`codex exec` reports tokens, not money. Codex runs have no cost on the board, do not count towards the daily budget,
+and have no per-run spend limit. The timeout, attempts and **Stop** work as for any agent. Keep an eye on usage in
+your OpenAI account.
+
+## The command a run uses
+
+```bash
+codex exec --json --ignore-user-config --skip-git-repo-check \
+  --sandbox <sandbox> --cd <working directory> \
+  -c 'approval_policy="never"' \
+  -c 'mcp_servers.board.url="http://127.0.0.1:<port>/mcp"' \
+  -c 'mcp_servers.board.bearer_token_env_var="BOARD_RUN_TOKEN"' \
+  -c 'mcp_servers.board.default_tools_approval_mode="approve"' \
+  --add-dir <the worktree's git directory> \
+  --model <model> \
+  "<role prompt>
+
+---
+
+<prompt for this task and kind of run>"
+```
+
+`--add-dir` is only added for `workspace-write` in a worktree, and `--model` only when set.
+
+- **`--ignore-user-config`** skips your `~/.codex/config.toml`, with the MCP servers and settings you configured for
+  yourself. Your login still works: it is not stored there.
+- **`approval_policy="never"`**: nobody is there to approve a command, so commands are never put to anyone; what limits
+  them is the sandbox.
+- **The board's MCP server** is the only one, and its tools are approved so that calls to it are not rejected. The
+  run's token is passed in the `BOARD_RUN_TOKEN` variable, which Codex sends as `Authorization: Bearer`, so it never
+  appears on the command line.
+- **The environment** is the same filtered one Claude Code runs get, plus the variables starting with `CODEX_` and
+  `OPENAI_` (such as `CODEX_HOME` and `OPENAI_API_KEY`), which Codex needs to find its login.
+
+The output is saved like any run, in `logs/task-<id>-<agent>-<timestamp>.jsonl`, and shown live in the task: the
+agent's messages, the commands it runs, its board tool calls, files it changes, failures, and a last line with the
+tokens used.

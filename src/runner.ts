@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { chmodSync, createWriteStream, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
-import { AGENTS_DIR, type AgentConfig, loadAgents, TOOL_PATTERN } from "./agents.ts";
+import { AGENTS_DIR, type AgentConfig, loadAgents, sandboxFor, TOOL_PATTERN } from "./agents.ts";
 import { issueRunToken, revokeRunToken, TOKEN_FILE } from "./auth.ts";
 import * as board from "./db.ts";
 
@@ -85,7 +85,9 @@ const ENV_NAMES = new Set([
   "PROGRAMDATA",
 ]);
 const ENV_PREFIXES = ["LC_", "XDG_", "ANTHROPIC_"];
-export function agentEnv(source: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+/** What codex needs on top: its home and login (CODEX_HOME, CODEX_API_KEY), and OpenAI's (OPENAI_API_KEY…). */
+const CODEX_ENV_PREFIXES = ["CODEX_", "OPENAI_"];
+export function agentEnv(source: NodeJS.ProcessEnv = process.env, engine: AgentConfig["engine"] = "claude"): NodeJS.ProcessEnv {
   const extra = new Set(
     (source.BOARD_AGENT_ENV ?? "")
       .split(",")
@@ -94,7 +96,8 @@ export function agentEnv(source: NodeJS.ProcessEnv = process.env): NodeJS.Proces
   );
   const env: NodeJS.ProcessEnv = {};
   for (const [k, v] of Object.entries(source)) {
-    if (ENV_NAMES.has(k) || extra.has(k) || ENV_PREFIXES.some((p) => k.startsWith(p))) env[k] = v;
+    const prefixes = engine === "codex" ? [...ENV_PREFIXES, ...CODEX_ENV_PREFIXES] : ENV_PREFIXES;
+    if (ENV_NAMES.has(k) || extra.has(k) || prefixes.some((p) => k.startsWith(p))) env[k] = v;
   }
   return env;
 }
@@ -148,11 +151,52 @@ const lastMentionWarn = new Map<string, number>();
 export const mentionRunsLastHour = (agent: string) => board.countRuns(agent, "mention", Date.now() - 60 * 60_000);
 const busy = (name: string) => [...live.values()].some((l) => l.agent.name === name);
 
-// ---------- log parsing (stream-json → readable lines) ----------
+// ---------- log parsing (claude stream-json or codex exec --json → readable lines) ----------
 
 export interface LogLine {
   kind: "init" | "text" | "tool" | "result" | "error" | "stderr";
   text: string;
+}
+
+const clip = (s: string, n = 300) => (s.length > n ? `${s.slice(0, n)}…` : s);
+const commandText = (c: unknown) => (Array.isArray(c) ? c.join(" ") : String(c ?? ""));
+
+/** Codex `exec --json` events. Returns undefined for lines that are not Codex events. */
+function parseCodex(j: any): LogLine | null | undefined {
+  const it = j.item && typeof j.item === "object" ? j.item : {};
+  switch (j.type) {
+    case "board.start":
+      return { kind: "init", text: `codex · model ${j.model ?? "default"} · sandbox ${j.sandbox}` };
+    case "thread.started":
+      return { kind: "init", text: `thread ${j.thread_id}` };
+    case "turn.started":
+    case "item.updated":
+      return null;
+    case "item.started":
+      if (it.type === "command_execution") return { kind: "tool", text: `$ ${clip(commandText(it.command))}` };
+      if (it.type === "mcp_tool_call")
+        return { kind: "tool", text: `${it.server === "board" ? "board" : it.server}.${it.tool} ${clip(JSON.stringify(it.arguments ?? {}))}` };
+      if (it.type === "web_search") return { kind: "tool", text: `web_search ${clip(String(it.query ?? ""))}` };
+      return null;
+    case "item.completed":
+      if (it.type === "agent_message") return it.text?.trim() ? { kind: "text", text: it.text.trim() } : null;
+      if (it.type === "command_execution" && it.exit_code != null && it.exit_code !== 0)
+        return { kind: "error", text: `exit ${it.exit_code}: ${clip(String(it.aggregated_output ?? "").trim(), 500)}` };
+      if (it.type === "mcp_tool_call" && it.status === "failed")
+        return { kind: "error", text: `${it.tool}: ${clip(String(it.error?.message ?? "failed"), 500)}` };
+      if (it.type === "file_change") return { kind: "tool", text: `edit ${(it.changes ?? []).map((c: any) => c.path).join(", ")}` };
+      if (it.type === "error") return { kind: "error", text: clip(String(it.message ?? ""), 500) };
+      return null;
+    case "turn.completed": {
+      const u = j.usage ?? {};
+      return { kind: "result", text: `completed · ${u.input_tokens ?? "?"} tokens in, ${u.output_tokens ?? "?"} out` };
+    }
+    case "turn.failed":
+      return { kind: "error", text: `failed: ${clip(String(j.error?.message ?? ""), 500)}` };
+    case "error":
+      return { kind: "stderr", text: clip(String(j.message ?? ""), 500) };
+  }
+  return undefined;
 }
 
 /** Turns one line of a run's output into something readable. Never throws: the output is the agent's. */
@@ -175,6 +219,8 @@ const str = (v: unknown) => (typeof v === "string" ? v : "");
 
 function describeLine(j: any): LogLine | null {
   if (j.type === "stderr") return { kind: "stderr", text: str(j.text) };
+  const codex = parseCodex(j);
+  if (codex !== undefined) return codex;
   if (j.type === "system" && j.subtype === "init") return { kind: "init", text: `session ${j.session_id} · model ${j.model}` };
   if (j.type === "assistant") {
     const parts: string[] = [];
@@ -288,8 +334,7 @@ function typeNotes(kind: board.Run["kind"], type: board.TaskType) {
 
 function buildPrompt(kind: board.Run["kind"], agent: AgentConfig, taskId: number, workdir: string, wakeMsg?: board.Message) {
   const common = `You are agent "${agent.name}" (role: ${agent.role}) on a shared task board, reachable through the "board" MCP tools.
-Your working directory is ${workdir}. Only modify files inside it.
-Run one command per Bash call: a command chained with ;, && or | needs every part to be allowed, or it is denied.
+Your working directory is ${workdir}. Only modify files inside it.${agent.engine === "claude" ? "\nRun one command per Bash call: a command chained with ;, && or | needs every part to be allowed, or it is denied." : ""}
 
 ${describe(taskId)}
 ${typeNotes(kind, (board.getTask(taskId) as board.Task).type)}`;
@@ -327,26 +372,11 @@ function mcpConfigFor(runId: number, token: string) {
   return file;
 }
 
-function launch(agent: AgentConfig, taskId: number, kind: board.Run["kind"], wakeMsg?: board.Message) {
-  let workdir: string;
-  try {
-    workdir = prepareWorkdir(board.getTask(taskId) as board.Task);
-  } catch (e) {
-    const msg = (e as Error).message;
-    if (kind !== "mention") board.releaseTask(taskId, agent.name, `cannot prepare workdir: ${msg}`, { countAttempt: true, maxAttempts: 1 });
-    else board.addMessage(taskId, "system", `cannot wake ${agent.name}: ${msg}`);
-    return;
-  }
-  const session_id = randomUUID();
-  ensureLogDir();
-  const log_path = join(LOG_DIR, `task-${taskId}-${agent.name}-${Date.now()}.jsonl`);
-  const run = board.createRun({ task_id: taskId, agent: agent.name, kind, workdir, log_path, session_id });
-  const token = issueRunToken({ agent: agent.name, role: agent.role, run_id: run.id });
-  const mcpConfig = mcpConfigFor(run.id, token);
-
+/** `claude -p`, isolated from the person's own Claude Code setup. */
+function claudeCommand(agent: AgentConfig, prompt: string, session_id: string, mcpConfig: string) {
   const args = [
     "-p",
-    buildPrompt(kind, agent, taskId, workdir, wakeMsg),
+    prompt,
     "--output-format",
     "stream-json",
     "--verbose",
@@ -371,10 +401,87 @@ function launch(agent: AgentConfig, taskId: number, kind: board.Run["kind"], wak
   if (agent.prompt) args.push("--append-system-prompt", agent.prompt);
   if (agent.model) args.push("--model", agent.model);
   if (agent.max_budget_usd) args.push("--max-budget-usd", String(agent.max_budget_usd));
+  return { bin: "claude", args };
+}
 
+/** The git directory a worktree commits into, when it lives outside the workdir. */
+function gitCommonDir(workdir: string): string | null {
+  try {
+    const dir = String(git(["-C", workdir, "rev-parse", "--path-format=absolute", "--git-common-dir"], { encoding: "utf8" })).trim();
+    return dir && !dir.startsWith(`${workdir}/`) ? dir : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * `codex exec`, isolated from the person's own config.toml (their login still works). Commands run in the agent's
+ * sandbox without asking anyone, and the board's MCP tools are approved, since nobody is there to approve them.
+ * The run token reaches codex in the CODEX_TOKEN_ENV variable, never on the command line.
+ */
+export const CODEX_TOKEN_ENV = "BOARD_RUN_TOKEN";
+export function codexCommand(agent: AgentConfig, prompt: string, workdir: string, url: string, gitDir: string | null) {
+  const sandbox = sandboxFor(agent);
+  const args = [
+    "exec",
+    "--json",
+    "--ignore-user-config",
+    "--skip-git-repo-check",
+    "--sandbox",
+    sandbox,
+    "--cd",
+    workdir,
+    "-c",
+    'approval_policy="never"',
+    "-c",
+    `mcp_servers.board.url=${JSON.stringify(url)}`,
+    "-c",
+    `mcp_servers.board.bearer_token_env_var="${CODEX_TOKEN_ENV}"`,
+    "-c",
+    'mcp_servers.board.default_tools_approval_mode="approve"',
+  ];
+  // a worktree's commits go to the main repository's .git, outside the workdir
+  if (sandbox === "workspace-write" && gitDir) args.push("--add-dir", gitDir);
+  if (agent.model) args.push("--model", agent.model);
+  // codex has no separate system prompt flag: the role prompt goes first
+  args.push(agent.prompt ? `${agent.prompt}\n\n---\n\n${prompt}` : prompt);
+  return { bin: "codex", args, sandbox };
+}
+
+function launch(agent: AgentConfig, taskId: number, kind: board.Run["kind"], wakeMsg?: board.Message) {
+  let workdir: string;
+  try {
+    workdir = prepareWorkdir(board.getTask(taskId) as board.Task);
+  } catch (e) {
+    const msg = (e as Error).message;
+    if (kind !== "mention") board.releaseTask(taskId, agent.name, `cannot prepare workdir: ${msg}`, { countAttempt: true, maxAttempts: 1 });
+    else board.addMessage(taskId, "system", `cannot wake ${agent.name}: ${msg}`);
+    return;
+  }
+  const session_id = randomUUID();
+  ensureLogDir();
+  const log_path = join(LOG_DIR, `task-${taskId}-${agent.name}-${Date.now()}.jsonl`);
+  const run = board.createRun({ task_id: taskId, agent: agent.name, kind, workdir, log_path, session_id });
+  const token = issueRunToken({ agent: agent.name, role: agent.role, run_id: run.id });
+  const mcpConfig = agent.engine === "claude" ? mcpConfigFor(run.id, token) : null;
+
+  const prompt = buildPrompt(kind, agent, taskId, workdir, wakeMsg);
+  const cmd =
+    agent.engine === "codex"
+      ? codexCommand(agent, prompt, workdir, `http://127.0.0.1:${port}/mcp`, gitCommonDir(workdir))
+      : claudeCommand(agent, prompt, session_id, mcpConfig!);
+
+  const env = agentEnv(process.env, agent.engine);
+  // codex sends this as `Authorization: Bearer …` to the board (bearer_token_env_var): kept out of argv
+  if (agent.engine === "codex") env[CODEX_TOKEN_ENV] = token;
   // its own process group, so stopping a run also stops what it started (test servers, shells)
-  const proc = spawn("claude", args, { cwd: workdir, env: agentEnv(), stdio: ["ignore", "pipe", "pipe"], detached: process.platform !== "win32" });
+  const proc = spawn(cmd.bin, cmd.args, { cwd: workdir, env, stdio: ["ignore", "pipe", "pipe"], detached: process.platform !== "win32" });
   const out = createWriteStream(log_path, { flags: "a", mode: 0o600 });
+  if ("sandbox" in cmd) {
+    const start = { type: "board.start", engine: "codex", model: agent.model ?? null, sandbox: cmd.sandbox };
+    out.write(`${JSON.stringify(start)}\n`);
+    board.emitLive("run.output", { run_id: run.id, task_id: taskId, ...parseLine(JSON.stringify(start))! });
+  }
   const l: Live = { run, proc, agent, timers: [] };
   live.set(run.id, l);
   board.updateRun(run.id, { pid: proc.pid ?? null });
@@ -395,6 +502,10 @@ function launch(agent: AgentConfig, taskId: number, kind: board.Run["kind"], wak
           cost = typeof j.total_cost_usd === "number" ? j.total_cost_usd : null;
           summary = String(j.result ?? j.subtype ?? "").slice(0, 2000);
         }
+        // codex reports tokens, not cost: its runs have no cost and do not count towards the daily budget
+        if (j.type === "thread.started" && j.thread_id) board.updateRun(run.id, { session_id: String(j.thread_id) });
+        if (j.type === "item.completed" && j.item?.type === "agent_message" && j.item.text) summary = String(j.item.text).slice(0, 2000);
+        if (j.type === "turn.failed") summary = `failed: ${String(j.error?.message ?? "").slice(0, 1990)}`;
       } catch {}
       const parsed = parseLine(line);
       if (parsed) board.emitLive("run.output", { run_id: run.id, task_id: taskId, ...parsed });
@@ -429,7 +540,7 @@ function launch(agent: AgentConfig, taskId: number, kind: board.Run["kind"], wak
     // whatever the run left behind in its process group goes with it
     signalRun(proc, "SIGKILL");
     revokeRunToken(token);
-    rmSync(mcpConfig, { force: true });
+    if (mcpConfig) rmSync(mcpConfig, { force: true });
     out.end();
     const status: board.Run["status"] = l.endReason ?? (code === 0 ? "done" : "failed");
     try {

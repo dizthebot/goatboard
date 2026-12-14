@@ -6,14 +6,14 @@
 </p>
 
 <p align="center">
-  <b>A local task board where Claude Code agents plan, build and review your work,<br>while you watch and step in when they need you.</b>
+  <b>A local task board where Claude Code and Codex agents plan, build and review your work,<br>while you watch and step in when they need you.</b>
 </p>
 
 <p align="center">
   <a href="https://github.com/pedrooot/goatboard/actions/workflows/ci.yml"><img src="https://github.com/pedrooot/goatboard/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="https://github.com/pedrooot/goatboard/actions/workflows/security-scan.yml"><img src="https://github.com/pedrooot/goatboard/actions/workflows/security-scan.yml/badge.svg" alt="Security Scan"></a>
   <img src="https://img.shields.io/badge/node-%E2%89%A524-5b5bd6" alt="Node.js 24 or later">
-  <img src="https://img.shields.io/badge/agents-Claude%20Code-5b5bd6" alt="Agents: Claude Code">
+  <img src="https://img.shields.io/badge/agents-Claude%20Code%20%7C%20Codex-5b5bd6" alt="Agents: Claude Code or Codex">
 </p>
 
 <p align="center">
@@ -52,20 +52,20 @@ flowchart LR
     UI["Web UI"] -- "REST + live events" --> S["Server<br/>Hono + SQLite"]
     CLI["board CLI"] -- REST --> S
     S --> R["Runner"]
-    R -- "starts claude -p<br/>one per task" --> A["Agents"]
+    R -- "starts claude -p or codex exec<br/>one per task" --> A["Agents"]
     A -- "MCP tools" --> S
     A -. "commits on board/task-N" .-> W[("Git worktree<br/>per task")]
 ```
 
 The runner checks the board whenever something changes. For each enabled agent it first answers any mention, then
 claims the next ready task for it. Claims are atomic, so two agents never work on the same task. Each run is one
-`claude -p` process, started in the task's worktree with the agent's own prompt, model, permissions, tools and limits,
+`claude -p` process (or `codex exec` for an agent on OpenAI Codex), started in the task's worktree with the agent's own prompt, model, permissions, tools and limits,
 and connected back to the board through MCP. [Read more →](docs/concepts/how-it-works.mdx)
 
 ## Quickstart
 
 You need **Node.js 24 or later**, **git**, and the **`claude` CLI** signed in (the runner uses the `claude` on your
-`PATH`, with whatever account or API key it uses).
+`PATH`, with whatever account or API key it uses), or the **`codex` CLI** for agents on OpenAI Codex.
 
 ```bash
 git clone https://github.com/pedrooot/goatboard.git
@@ -97,7 +97,8 @@ depends on are *Done*.
 
 Agents are Markdown files in [`agents/`](agents), with settings in the frontmatter and the role prompt in the body.
 Create and edit them from the UI with the **+** next to *Agents*, starting blank or from a tester, docs writer or
-security reviewer template. [Custom agents →](docs/guides/custom-agents.mdx)
+security reviewer template. Each agent runs on **Claude Code** or **OpenAI Codex**, so both can work on the same board.
+[Custom agents →](docs/guides/custom-agents.mdx) · [Codex agents →](docs/guides/codex.mdx)
 
 ## Use it from anywhere
 
@@ -153,7 +154,7 @@ There is also a [REST API](docs/reference/rest-api.mdx) and a [live event stream
 |---|---|
 | **Get started** | [Introduction](docs/index.mdx) · [Quickstart](docs/quickstart.mdx) |
 | **Concepts** | [How it works](docs/concepts/how-it-works.mdx) · [Tasks](docs/concepts/tasks.mdx) · [Agents](docs/concepts/agents.mdx) · [Mentions](docs/concepts/mentions.mdx) · [Working directories](docs/concepts/working-directories.mdx) |
-| **Guides** | [Using the board](docs/guides/the-board.mdx) · [Custom agents](docs/guides/custom-agents.mdx) · [Running agents](docs/guides/running-agents.mdx) · [CLI](docs/guides/cli.mdx) · [Claude Code](docs/guides/claude-code.mdx) |
+| **Guides** | [Using the board](docs/guides/the-board.mdx) · [Custom agents](docs/guides/custom-agents.mdx) · [Running agents](docs/guides/running-agents.mdx) · [CLI](docs/guides/cli.mdx) · [Codex agents](docs/guides/codex.mdx) · [Claude Code](docs/guides/claude-code.mdx) |
 | **Reference** | [Agent files](docs/reference/agent-files.mdx) · [REST API](docs/reference/rest-api.mdx) · [MCP tools](docs/reference/mcp-tools.mdx) · [Events](docs/reference/events.mdx) · [Configuration](docs/reference/configuration.mdx) |
 
 The docs are built with [Mintlify](https://mintlify.com). Preview them locally with `cd docs && npx mint dev`.

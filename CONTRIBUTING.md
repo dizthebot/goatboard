@@ -5,7 +5,7 @@
 - Node.js 24 or later (`.nvmrc` pins the version CI uses: 26). The server uses
   `node:sqlite` and runs TypeScript directly, so there is no build step for it.
 - Git and Make
-- The `claude` CLI, only to let the runner launch real agents
+- The `claude` CLI (or `codex`, for Codex agents), only to let the runner launch real agents
 
 ## Setup
 
@@ -50,7 +50,7 @@ make dev        # API on :7777 + UI with hot reload on :5173
 - **UI**: check changes in the browser in both themes and both languages.
 - **Agents**: the runner starts paused. To exercise it without spending
   money, put a fake `claude` script first on your `PATH` that prints
-  stream-json lines.
+  stream-json lines (or a fake `codex` that prints `exec --json` events).
 
 ### 3. Check
 

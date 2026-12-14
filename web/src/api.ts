@@ -75,7 +75,9 @@ export interface AgentConfig {
   description: string;
   picks: "todo" | "review";
   unassigned: boolean;
+  engine: "claude" | "codex";
   model?: string;
+  sandbox?: "read-only" | "workspace-write";
   permission_mode: "default" | "acceptEdits" | "plan";
   allowed_tools: string[];
   timeout_min: number;

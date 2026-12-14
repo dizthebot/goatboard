@@ -6,7 +6,7 @@ description: "The pieces of GoatBoard and the life of a task, from creation to D
 ## The pieces
 
 ```
-UI (React) ──REST + SSE──► server (Hono + SQLite) ◄──MCP── agents (claude -p)
+UI (React) ──REST + SSE──► server (Hono + SQLite) ◄──MCP── agents (claude -p or codex exec)
                                    │
                                 runner: launches one agent per task, each in its own git worktree
 ```
@@ -15,7 +15,7 @@ UI (React) ──REST + SSE──► server (Hono + SQLite) ◄──MCP── a
 |---|---|---|
 | **Server** | Serves the REST API, a live event stream (SSE), the MCP endpoint for agents and the built UI. Listens on `127.0.0.1` only. | `src/server.ts` |
 | **Board** | The SQLite database (`board.db`) and every board rule: claims, leases, dependencies, mentions, runs. Every change emits an event. | `src/db.ts` |
-| **Runner** | Decides which agent should work on what, starts `claude -p` for it, follows its output and cleans up when it ends. | `src/runner.ts` |
+| **Runner** | Decides which agent should work on what, starts `claude -p` (or `codex exec`) for it, follows its output and cleans up when it ends. | `src/runner.ts` |
 | **Agents** | One Markdown file each in `agents/`: settings in the frontmatter, role prompt in the body. | `agents/*.md`, `src/agents.ts` |
 | **MCP tools** | What an agent uses to read and change the board while it runs. | `src/mcp.ts` |
 | **UI** | Shows the board and updates live from the event stream. | `web/` |
@@ -69,15 +69,17 @@ Which task an agent gets is decided by the board, atomically, so two agents can 
 
 ## What an agent run is
 
-Each run is one `claude -p` process, started in the task's working directory with:
+Each run is one `claude -p` process, or `codex exec` for an agent on [Codex](/guides/codex), started in the task's
+working directory with:
 
 - a prompt that describes the task (title, type, status, parent, dependencies, subtasks, description and the last 30
   messages of the thread) and what to do for this kind of run: **work**, **review** or **reply** to a mention. Work
   and review runs on a bug or an epic get extra instructions for that type (see [Types](/concepts/tasks#types));
-- the agent's role prompt, appended to the system prompt;
+- the agent's role prompt, appended to the system prompt (Codex: placed at the start of the prompt);
 - an MCP configuration that points at the board's `/mcp` endpoint with the agent's name and role, and no other MCP
   server;
-- the agent's permission mode, allowed tools (the board's own tools are always allowed), model and per-run budget.
+- the agent's permission mode, allowed tools (the board's own tools are always allowed), model and per-run budget;
+  for Codex, its sandbox and model.
 
 The output is streamed as JSON, saved to `logs/`, and shown live in the task. When the process ends, the runner
 records its status and cost. See [Running agents](/guides/running-agents) for limits, failures and stopping runs.

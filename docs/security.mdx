@@ -37,7 +37,7 @@ is you.
 
 ## What an agent can do
 
-Each run is `claude -p` with:
+A Claude Code run is `claude -p` with:
 
 - **The agent's permission mode.** `default` allows only the listed tools, `acceptEdits` also allows editing files,
   `plan` only reads and proposes. In a non-interactive run anything not allowed is denied, because nobody is there to
@@ -57,12 +57,17 @@ Each run is `claude -p` with:
 - **A working directory**: a dedicated git worktree when the task is on a repository. Agents are told to stay inside
   it; what actually limits them is the permission mode and the tools.
 
-No agent can run with `bypassPermissions`. The agent editor checks every value before it writes an agent file, and the
-runner checks files edited by hand the same way when it loads them, skipping any that fail. Allowed tools must be
-tool names, so none can reach `claude` as a command-line flag.
+No agent can run with `bypassPermissions` or, on Codex, `danger-full-access`. The agent editor checks every value
+before it writes an agent file, and the runner checks files edited by hand the same way when it loads them, skipping
+any that fail. Allowed tools must be tool names, so none can reach `claude` as a command-line flag.
 
 Each run is its own process group: stopping a run, its timeout, or stopping the server ends everything it started.
 Run logs, which hold every tool result, are only readable by your user.
+
+A Codex run is `codex exec` with the agent's sandbox (`read-only` or `workspace-write`), commands never put to
+anyone for approval, the board's MCP server as the only one, and your `~/.codex/config.toml` ignored. Its sandbox
+limits writes and network but not reads, so a Codex agent can read `board.token` and the run logs; set `BOARD_TOKEN`
+and delete the file if that matters to you. See [Codex agents](/guides/codex).
 
 ## What is up to you
 

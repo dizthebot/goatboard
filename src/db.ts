@@ -616,7 +616,7 @@ export function createRun(r: { task_id: number; agent: string; kind: Run["kind"]
   return run;
 }
 
-export function updateRun(id: number, patch: Partial<Pick<Run, "pid" | "status" | "cost_usd" | "exit_code" | "summary">>) {
+export function updateRun(id: number, patch: Partial<Pick<Run, "pid" | "status" | "cost_usd" | "exit_code" | "summary" | "session_id">>) {
   const keys = Object.keys(patch) as (keyof typeof patch)[];
   if (!keys.length) return;
   const ending = patch.status && patch.status !== "running";

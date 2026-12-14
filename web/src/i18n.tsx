@@ -199,7 +199,20 @@ const es = {
   takesWorkFrom: "Coge trabajo de",
   alsoUnassigned: "También tareas sin asignar",
   instructions: "Instrucciones",
-  instructionsHint: "Cómo debe trabajar. Se añade al prompt de sistema de cada ejecución.",
+  instructionsHint: "Cómo debe trabajar. Se añade a cada ejecución: al prompt de sistema en Claude Code y al principio del prompt en Codex.",
+  engine: "Motor",
+  engineHint: {
+    claude: "Se ejecuta con claude -p (Claude Code).",
+    codex: "Se ejecuta con codex exec (OpenAI Codex). Necesita la CLI codex instalada y con sesión iniciada.",
+  } as Record<string, string>,
+  codexModelPlaceholder: "Por defecto, o un id de modelo",
+  sandbox: "Sandbox",
+  sandboxMode: { "read-only": "Solo lectura", "workspace-write": "Editar su directorio" } as Record<string, string>,
+  sandboxHint: {
+    "read-only": "Lee y ejecuta comandos, pero no puede escribir en disco.",
+    "workspace-write": "Puede escribir en su directorio de trabajo (y en el .git de su worktree). Sin red para los comandos.",
+  } as Record<string, string>,
+  codexNoBudget: "Codex no informa del coste: sus ejecuciones no cuentan para el presupuesto diario.",
   permissions: "Permisos",
   permMode: { default: "Preguntar", acceptEdits: "Editar ficheros", plan: "Solo planificar" } as Record<string, string>,
   permModeHint: {
@@ -410,7 +423,20 @@ const en: Dict = {
   takesWorkFrom: "Takes work from",
   alsoUnassigned: "Also unassigned tasks",
   instructions: "Instructions",
-  instructionsHint: "How it should work. Appended to the system prompt of every run.",
+  instructionsHint: "How it should work. Added to every run: to the system prompt in Claude Code, at the start of the prompt in Codex.",
+  engine: "Engine",
+  engineHint: {
+    claude: "Runs with claude -p (Claude Code).",
+    codex: "Runs with codex exec (OpenAI Codex). Needs the codex CLI installed and signed in.",
+  },
+  codexModelPlaceholder: "Default, or a model id",
+  sandbox: "Sandbox",
+  sandboxMode: { "read-only": "Read only", "workspace-write": "Edit its directory" },
+  sandboxHint: {
+    "read-only": "Reads and runs commands, but cannot write to disk.",
+    "workspace-write": "May write in its working directory (and its worktree's .git). No network for commands.",
+  },
+  codexNoBudget: "Codex does not report cost: its runs do not count towards the daily budget.",
   permissions: "Permissions",
   permMode: { default: "Ask", acceptEdits: "Edit files", plan: "Plan only" },
   permModeHint: {

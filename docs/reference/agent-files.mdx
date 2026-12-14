@@ -1,6 +1,6 @@
 ---
 title: "Agent files"
-description: "The format of agents/*.md: every field, its default, and how it reaches the claude command."
+description: "The format of agents/*.md: every field, its default, and how it reaches the claude or codex command."
 ---
 
 Each `.md` file in `agents/` defines one agent. The file starts with a frontmatter block between `---` lines, one
@@ -32,11 +32,13 @@ You are the reviewer. You review tasks in the "review" column.
 | `description` | empty | One line on what the agent is for. Returned by `list_agents`; the planner uses it to choose an assignee. |
 | `picks` | `todo` | The column it takes work from: `todo` or `review`. Any other value means `todo`. |
 | `unassigned` | `false` | With `picks: todo`, also take tasks with no assignee. |
-| `model` | the CLI's default | Passed as `--model`: an alias such as `sonnet`, `opus`, `haiku`, or a model id. |
-| `permission_mode` | `acceptEdits` | Passed as `--permission-mode`. |
-| `allowed_tools` | none | Comma-separated tool rules, passed as `--allowedTools`. The board's MCP tools (`mcp__board`) are always added. |
+| `engine` | `claude` | `claude` (Claude Code) or `codex` (OpenAI Codex). Any other value means `claude`. See [Codex agents](/guides/codex). |
+| `model` | the CLI's default | Passed as `--model`: for Claude, an alias such as `sonnet`, `opus`, `haiku`, or a model id; for Codex, a model id. |
+| `sandbox` | from `permission_mode` | Codex only: `read-only` or `workspace-write`. Without it, `workspace-write` if `permission_mode` is `acceptEdits`, `read-only` otherwise. |
+| `permission_mode` | `acceptEdits` | Passed as `--permission-mode`. Not used by Codex, except to choose a default `sandbox`. |
+| `allowed_tools` | none | Comma-separated tool rules, passed as `--allowedTools`. The board's MCP tools (`mcp__board`) are always added. Not used by Codex. |
 | `timeout_min` | `30` | Minutes before the run is stopped and marked *timed out*. |
-| `max_budget_usd` | no limit | Passed as `--max-budget-usd`. |
+| `max_budget_usd` | no limit | Passed as `--max-budget-usd`. Not available for Codex. |
 | `max_attempts` | `3` | Runs that may end without moving the task on before it goes to *Blocked*. |
 | `enabled` | `true` | `false` to stop the agent from taking work and answering mentions. |
 
@@ -62,10 +64,12 @@ value before writing the file, and the runner checks files edited by hand the sa
 | `role` | 1–32 characters, `a-z`, `0-9` and `-`, starting with a letter. |
 | `description` | One line, up to 200 characters. |
 | `model` | Letters, digits, `.`, `-`, `[` and `]`, up to 64 characters. |
+| `engine` | `claude` or `codex`. |
+| `sandbox` | `read-only` or `workspace-write`; only kept for Codex agents. `danger-full-access` is refused. |
 | `permission_mode` | `default`, `acceptEdits` or `plan`. |
 | `allowed_tools` | A tool name, optionally followed by a rule in parentheses (`Read`, `Bash(npm test*)`), up to 120 characters each, with no commas or newlines. Nothing that starts with `-`. Duplicates are removed. |
 | `timeout_min` | Whole number from 1 to 240. |
-| `max_budget_usd` | More than 0, up to 100, or empty. |
+| `max_budget_usd` | More than 0, up to 100, or empty. Dropped for Codex agents. |
 | `max_attempts` | Whole number from 1 to 10. |
 | prompt | Up to 20,000 characters. |
 
@@ -74,7 +78,8 @@ A file that breaks any of these limits is skipped, and the error is printed in t
 
 ## The command a run uses
 
-For each run, the runner starts this in the task's working directory:
+For each run of a Claude Code agent, the runner starts this in the task's working directory (for Codex, see
+[The command a run uses](/guides/codex#the-command-a-run-uses)):
 
 ```bash
 claude -p "<prompt for this task and kind of run>" \

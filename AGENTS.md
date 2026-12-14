@@ -8,7 +8,7 @@ others) working on this project.
 **GoatBoard** (repository and package name: `goatboard`) is a local kanban board for
 coordinating coding agents. People or agents create tasks; agents claim them,
 talk to each other in each task's thread with `@mentions`, and move them across
-the columns. A runner launches `claude -p` for each task in its own git
+the columns. A runner launches `claude -p` (or `codex exec`) for each task in its own git
 worktree, and a React UI shows everything live.
 
 Not to be confused with the agents the board *runs* (`agents/*.md`): this file
@@ -32,7 +32,7 @@ src/
 ├── db.ts          # SQLite schema and every board rule: claims, leases, deps, wakeups, runs
 ├── server.ts      # REST API, SSE stream, /mcp, serves web/dist; binds 127.0.0.1 only
 ├── mcp.ts         # MCP tools for agents (identity from ?agent=&role=)
-├── runner.ts      # Schedules and launches claude -p, worktrees, limits, log parsing
+├── runner.ts      # Schedules and launches claude -p / codex exec, worktrees, limits, log parsing
 ├── agents.ts      # Parses agents/*.md (frontmatter + role prompt)
 ├── cli.ts         # `board` CLI over the REST API
 └── *.test.ts      # Tests next to the code
@@ -64,7 +64,7 @@ make test
   loosen that: the API can start processes on this machine.
 - Tests that import `db.ts` set `process.env.BOARD_DB` to a temporary file
   first. Never point tests at the real `board.db`.
-- Do not launch real agents in tests or CI; use a fake `claude` on `PATH`.
+- Do not launch real agents in tests or CI; use a fake `claude` (or `codex`) on `PATH`.
 - UI changes: check both themes and both languages when those exist.
 - Commits: Conventional Commits, `type(scope): summary`, at most 60 characters
   (see CONTRIBUTING.md).

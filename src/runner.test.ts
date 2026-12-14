@@ -7,7 +7,7 @@ import { after, describe, test } from "node:test";
 // runner.ts imports db.ts, which opens its database on import.
 const dir = mkdtempSync(join(tmpdir(), "goatboard-test-"));
 process.env.BOARD_DB = join(dir, "board.db");
-const { agentEnv, parseLine } = await import("./runner.ts");
+const { agentEnv, codexCommand, parseLine } = await import("./runner.ts");
 const { loadAgents } = await import("./agents.ts");
 after(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -73,6 +73,12 @@ describe("parseLine (claude stream-json → log lines)", () => {
 });
 
 describe("agentEnv", () => {
+  test("codex runs also keep codex's and OpenAI's variables; claude runs do not", () => {
+    const source = { PATH: "/bin", CODEX_HOME: "/c", OPENAI_API_KEY: "k", AWS_SECRET_ACCESS_KEY: "no" };
+    assert.deepEqual(agentEnv(source, "codex"), { PATH: "/bin", CODEX_HOME: "/c", OPENAI_API_KEY: "k" });
+    assert.deepEqual(agentEnv(source), { PATH: "/bin" });
+  });
+
   test("keeps what agents need and drops other secrets", () => {
     const env = agentEnv({
       PATH: "/bin",
@@ -86,6 +92,73 @@ describe("agentEnv", () => {
       BOARD_AGENT_ENV: "MY_VAR, OTHER",
     });
     assert.deepEqual(Object.keys(env).sort(), ["ANTHROPIC_API_KEY", "HOME", "LC_ALL", "MY_VAR", "PATH"]);
+  });
+});
+
+describe("parseLine (codex exec --json → log lines)", () => {
+  test("thread, commands, board tools, messages and the end of the turn", () => {
+    assert.deepEqual(parseLine(line({ type: "thread.started", thread_id: "t1" })), { kind: "init", text: "thread t1" });
+    assert.equal(parseLine(line({ type: "turn.started" })), null);
+    assert.deepEqual(parseLine(line({ type: "item.started", item: { type: "command_execution", command: "npm test" } })), {
+      kind: "tool",
+      text: "$ npm test",
+    });
+    assert.deepEqual(
+      parseLine(line({ type: "item.started", item: { type: "mcp_tool_call", server: "board", tool: "update_task", arguments: { id: 3 } } })),
+      { kind: "tool", text: 'board.update_task {"id":3}' },
+    );
+    assert.deepEqual(parseLine(line({ type: "item.completed", item: { type: "agent_message", text: " done " } })), { kind: "text", text: "done" });
+    assert.deepEqual(parseLine(line({ type: "item.completed", item: { type: "file_change", changes: [{ path: "a.ts", kind: "update" }] } })), {
+      kind: "tool",
+      text: "edit a.ts",
+    });
+    assert.deepEqual(parseLine(line({ type: "turn.completed", usage: { input_tokens: 120, output_tokens: 30 } })), {
+      kind: "result",
+      text: "completed · 120 tokens in, 30 out",
+    });
+  });
+
+  test("failures are errors; a command that succeeded is not repeated", () => {
+    assert.equal(parseLine(line({ type: "item.completed", item: { type: "command_execution", command: "ls", exit_code: 0 } })), null);
+    assert.deepEqual(
+      parseLine(
+        line({ type: "item.completed", item: { type: "command_execution", command: "npm test", exit_code: 1, aggregated_output: "1 failing\n" } }),
+      ),
+      { kind: "error", text: "exit 1: 1 failing" },
+    );
+    assert.equal(parseLine(line({ type: "item.completed", item: { type: "mcp_tool_call", tool: "comment", status: "failed" } }))?.kind, "error");
+    assert.equal(parseLine(line({ type: "turn.failed", error: { message: "401" } }))?.text, "failed: 401");
+    assert.equal(parseLine(line({ type: "error", message: "Reconnecting... 1/5" }))?.kind, "stderr");
+  });
+});
+
+describe("codexCommand", () => {
+  const agent = loadAgents(resolve(import.meta.dirname, "..", "agents")).find((a) => a.name === "dev")!;
+  const url = "http://127.0.0.1:7777/mcp";
+
+  test("isolated, unattended, with the board's MCP server and the role prompt first", () => {
+    const { bin, args, sandbox } = codexCommand({ ...agent, engine: "codex", model: "gpt-x" }, "TASK", "/w", url, null);
+    assert.equal(bin, "codex");
+    assert.equal(sandbox, "workspace-write", "acceptEdits maps to workspace-write");
+    assert.deepEqual(args.slice(0, 4), ["exec", "--json", "--ignore-user-config", "--skip-git-repo-check"]);
+    for (const c of [
+      'approval_policy="never"',
+      `mcp_servers.board.url="${url}"`,
+      'mcp_servers.board.bearer_token_env_var="BOARD_RUN_TOKEN"',
+      'mcp_servers.board.default_tools_approval_mode="approve"',
+    ])
+      assert.ok(args.includes(c), c);
+    assert.equal(args[args.indexOf("--cd") + 1], "/w");
+    assert.equal(args[args.indexOf("--model") + 1], "gpt-x");
+    assert.ok(args.at(-1)!.startsWith(agent.prompt) && args.at(-1)!.endsWith("TASK"));
+  });
+
+  test("the sandbox follows the agent, and a worktree's git dir is writable", () => {
+    const ro = codexCommand({ ...agent, engine: "codex", permission_mode: "default" }, "T", "/w", url, "/repo/.git");
+    assert.equal(ro.sandbox, "read-only");
+    assert.ok(!ro.args.includes("--add-dir"), "read-only never gets extra writable dirs");
+    const rw = codexCommand({ ...agent, engine: "codex", sandbox: "workspace-write", permission_mode: "plan" }, "T", "/w", url, "/repo/.git");
+    assert.equal(rw.args[rw.args.indexOf("--add-dir") + 1], "/repo/.git");
   });
 });
 

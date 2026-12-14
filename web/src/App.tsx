@@ -1922,6 +1922,7 @@ const blankAgent = (): AgentConfig => ({
   description: "",
   picks: "todo",
   unassigned: false,
+  engine: "claude",
   model: "sonnet",
   permission_mode: "acceptEdits",
   allowed_tools: [...BASE_TOOLS, "Edit", "Write", ...GIT_COMMIT],
@@ -2097,20 +2098,49 @@ function AgentEditor({ name, onClose, onSaved, guard }: { name: string | null; o
               </div>
             </div>
             <div className="field-row">
-              <span className="label">{L.model}</span>
+              <span className="label">{L.engine}</span>
               <div className="seg">
-                {["sonnet", "opus", "haiku", ""].map((m) => (
+                {(["claude", "codex"] as const).map((en) => (
                   <button
                     type="button"
-                    key={m || "default"}
-                    className={(f.model ?? "") === m ? "on" : ""}
-                    aria-pressed={(f.model ?? "") === m}
-                    onClick={() => set({ model: m || undefined })}
+                    key={en}
+                    className={f.engine === en ? "on" : ""}
+                    aria-pressed={f.engine === en}
+                    // model names differ between engines, so switching resets it to that engine's default
+                    onClick={() => f.engine !== en && set({ engine: en, model: en === "claude" ? "sonnet" : undefined })}
                   >
-                    {m ? m[0].toUpperCase() + m.slice(1) : L.modelDefault}
+                    {en === "claude" ? "Claude Code" : "Codex"}
                   </button>
                 ))}
               </div>
+            </div>
+          </div>
+          <span className="hint indent">{L.engineHint[f.engine]}</span>
+          <div className="field-grid">
+            <div className="field-row">
+              <span className="label">{L.model}</span>
+              {f.engine === "codex" ? (
+                <input
+                  className="mono plain-input model-input"
+                  placeholder={L.codexModelPlaceholder}
+                  value={f.model ?? ""}
+                  onChange={(e) => set({ model: e.target.value.trim() || undefined })}
+                />
+              ) : (
+                <div className="seg">
+                  {["sonnet", "opus", "haiku", ""].map((m) => (
+                    <button
+                      type="button"
+                      key={m || "default"}
+                      className={(f.model ?? "") === m ? "on" : ""}
+                      aria-pressed={(f.model ?? "") === m}
+                      onClick={() => set({ model: m || undefined })}
+                    >
+                      {m ? m[0].toUpperCase() + m.slice(1) : L.modelDefault}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
           {f.picks === "todo" && (
@@ -2126,56 +2156,81 @@ function AgentEditor({ name, onClose, onSaved, guard }: { name: string | null; o
             <span className="hint">{L.instructionsHint}</span>
           </div>
 
-          <div className="field">
-            <span className="label">{L.permissions}</span>
-            <div className="seg wide">
-              {modes.map((m) => (
-                <button
-                  type="button"
-                  key={m}
-                  className={f.permission_mode === m ? "on" : ""}
-                  aria-pressed={f.permission_mode === m}
-                  onClick={() => set({ permission_mode: m })}
-                >
-                  {L.permMode[m]}
-                </button>
-              ))}
+          {f.engine === "codex" ? (
+            <div className="field">
+              <span className="label">{L.sandbox}</span>
+              <div className="seg wide">
+                {(["read-only", "workspace-write"] as const).map((m) => {
+                  const current = f.sandbox ?? (f.permission_mode === "acceptEdits" ? "workspace-write" : "read-only");
+                  return (
+                    <button
+                      type="button"
+                      key={m}
+                      className={current === m ? "on" : ""}
+                      aria-pressed={current === m}
+                      onClick={() => set({ sandbox: m })}
+                    >
+                      {L.sandboxMode[m]}
+                    </button>
+                  );
+                })}
+              </div>
+              <span className="hint">{L.sandboxHint[f.sandbox ?? (f.permission_mode === "acceptEdits" ? "workspace-write" : "read-only")]}</span>
             </div>
-            <span className="hint">{L.permModeHint[f.permission_mode]}</span>
-          </div>
+          ) : (
+            <>
+              <div className="field">
+                <span className="label">{L.permissions}</span>
+                <div className="seg wide">
+                  {modes.map((m) => (
+                    <button
+                      type="button"
+                      key={m}
+                      className={f.permission_mode === m ? "on" : ""}
+                      aria-pressed={f.permission_mode === m}
+                      onClick={() => set({ permission_mode: m })}
+                    >
+                      {L.permMode[m]}
+                    </button>
+                  ))}
+                </div>
+                <span className="hint">{L.permModeHint[f.permission_mode]}</span>
+              </div>
 
-          <div className="field">
-            <span className="label">{L.allowedTools}</span>
-            <div className="tools">
-              {f.allowed_tools.map((t) => (
-                <span key={t} className="tool-chip">
-                  <span className="mono">{t}</span>
-                  <button type="button" aria-label="×" onClick={() => set({ allowed_tools: f.allowed_tools.filter((x) => x !== t) })}>
-                    {Icon.close}
-                  </button>
-                </span>
-              ))}
-              <input
-                className="tool-input mono"
-                placeholder={L.addTool}
-                value={tool}
-                onChange={(e) => setTool(e.target.value.replace(/,/g, ""))}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    addTool(tool);
-                  }
-                }}
-              />
-            </div>
-            <div className="tool-suggestions">
-              {TOOL_SUGGESTIONS.filter((t) => !f.allowed_tools.includes(t)).map((t) => (
-                <button type="button" key={t} className="mono" onClick={() => addTool(t)}>
-                  + {t}
-                </button>
-              ))}
-            </div>
-          </div>
+              <div className="field">
+                <span className="label">{L.allowedTools}</span>
+                <div className="tools">
+                  {f.allowed_tools.map((t) => (
+                    <span key={t} className="tool-chip">
+                      <span className="mono">{t}</span>
+                      <button type="button" aria-label="×" onClick={() => set({ allowed_tools: f.allowed_tools.filter((x) => x !== t) })}>
+                        {Icon.close}
+                      </button>
+                    </span>
+                  ))}
+                  <input
+                    className="tool-input mono"
+                    placeholder={L.addTool}
+                    value={tool}
+                    onChange={(e) => setTool(e.target.value.replace(/,/g, ""))}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        addTool(tool);
+                      }
+                    }}
+                  />
+                </div>
+                <div className="tool-suggestions">
+                  {TOOL_SUGGESTIONS.filter((t) => !f.allowed_tools.includes(t)).map((t) => (
+                    <button type="button" key={t} className="mono" onClick={() => addTool(t)}>
+                      + {t}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </>
+          )}
 
           <div className="field">
             <span className="label">{L.limits}</span>
@@ -2184,21 +2239,24 @@ function AgentEditor({ name, onClose, onSaved, guard }: { name: string | null; o
                 <span>{L.timeoutMin}</span>
                 <input type="number" min={1} max={240} value={f.timeout_min} onChange={(e) => set({ timeout_min: Number(e.target.value) })} />
               </label>
-              <label>
-                <span>{L.budgetPerRun}</span>
-                <input
-                  type="number"
-                  min={0}
-                  step={0.5}
-                  value={f.max_budget_usd ?? ""}
-                  onChange={(e) => set({ max_budget_usd: e.target.value === "" ? undefined : Number(e.target.value) })}
-                />
-              </label>
+              {f.engine === "claude" && (
+                <label>
+                  <span>{L.budgetPerRun}</span>
+                  <input
+                    type="number"
+                    min={0}
+                    step={0.5}
+                    value={f.max_budget_usd ?? ""}
+                    onChange={(e) => set({ max_budget_usd: e.target.value === "" ? undefined : Number(e.target.value) })}
+                  />
+                </label>
+              )}
               <label>
                 <span>{L.maxAttempts}</span>
                 <input type="number" min={1} max={10} value={f.max_attempts} onChange={(e) => set({ max_attempts: Number(e.target.value) })} />
               </label>
             </div>
+            {f.engine === "codex" && <span className="hint">{L.codexNoBudget}</span>}
           </div>
 
           <button type="button" className={`disclosure ${advanced ? "open" : ""}`} onClick={() => setAdvanced(!advanced)}>
