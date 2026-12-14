@@ -82,7 +82,8 @@ hooks-uninstall:
 	@git config --unset core.hooksPath
 	@echo "Git hooks uninstalled."
 
-# trufflehog's install script verifies the release archive against the published checksums.
+# trufflehog's install script checks the archive against the checksums published in the same release: this
+# catches a corrupt download, not a tampered release. CI uses the action pinned by commit instead.
 ## tools: Install the pinned trufflehog into TOOLS_BIN (default ~/.local/bin)
 tools:
 	@mkdir -p "$(TOOLS_BIN)"

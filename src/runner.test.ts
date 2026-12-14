@@ -7,7 +7,7 @@ import { after, describe, test } from "node:test";
 // runner.ts imports db.ts, which opens its database on import.
 const dir = mkdtempSync(join(tmpdir(), "agent-board-test-"));
 process.env.BOARD_DB = join(dir, "board.db");
-const { parseLine } = await import("./runner.ts");
+const { agentEnv, parseLine } = await import("./runner.ts");
 const { loadAgents } = await import("./agents.ts");
 after(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -56,6 +56,37 @@ describe("parseLine (claude stream-json → log lines)", () => {
     assert.equal(parseLine(""), null);
     assert.deepEqual(parseLine("Error: boom"), { kind: "stderr", text: "Error: boom" });
   });
+
+  test("malformed output from an agent never throws", () => {
+    const odd = [
+      "null",
+      "42",
+      '"text"',
+      line({ type: "assistant", message: { content: [null, { type: "text", text: 5 }] } }),
+      line({ type: "assistant", message: { content: [{ type: "tool_use", name: 7 }] } }),
+      line({ type: "result", total_cost_usd: "free" }),
+      line({ type: "user", message: { content: "not a list" } }),
+      line({ type: "stderr", text: { nested: true } }),
+    ];
+    for (const l of odd) assert.doesNotThrow(() => parseLine(l), l);
+  });
+});
+
+describe("agentEnv", () => {
+  test("keeps what agents need and drops other secrets", () => {
+    const env = agentEnv({
+      PATH: "/bin",
+      HOME: "/home/me",
+      LC_ALL: "C",
+      ANTHROPIC_API_KEY: "sk-test",
+      GITHUB_TOKEN: "ghp_test",
+      AWS_SECRET_ACCESS_KEY: "aws",
+      CLAUDE_CODE_ENTRYPOINT: "cli",
+      MY_VAR: "kept",
+      BOARD_AGENT_ENV: "MY_VAR, OTHER",
+    });
+    assert.deepEqual(Object.keys(env).sort(), ["ANTHROPIC_API_KEY", "HOME", "LC_ALL", "MY_VAR", "PATH"]);
+  });
 });
 
 describe("loadAgents", () => {
@@ -75,19 +106,34 @@ describe("loadAgents", () => {
   test("frontmatter defaults, lists and a broken file", () => {
     const agentsDir = join(dir, "agents");
     mkdirSync(agentsDir);
-    writeFileSync(join(agentsDir, "a.md"), "---\nname: a\nallowed_tools: Read, Bash(git *)\nenabled: false\n---\nDo things.\n");
+    writeFileSync(join(agentsDir, "a.md"), "---\nname: ab\nallowed_tools: Read, Bash(git *)\nenabled: false\n---\nDo things.\n");
     writeFileSync(join(agentsDir, "b.md"), "no frontmatter here\n");
     writeFileSync(join(agentsDir, "notes.txt"), "ignored");
     const agents = loadAgents(agentsDir);
     assert.equal(agents.length, 1, "the broken file is skipped");
     const [a] = agents;
-    assert.equal(a.role, "a", "role defaults to the name");
+    assert.equal(a.role, "ab", "role defaults to the name");
     assert.equal(a.picks, "todo");
     assert.equal(a.permission_mode, "acceptEdits");
     assert.deepEqual(a.allowed_tools, ["Read", "Bash(git *)"]);
     assert.equal(a.enabled, false);
     assert.equal(a.max_attempts, 3);
     assert.equal(a.prompt, "Do things.");
+  });
+
+  test("files edited by hand get the editor's checks", () => {
+    const agentsDir = join(dir, "agents-hand");
+    mkdirSync(agentsDir);
+    const write = (name: string, fm: string) => writeFileSync(join(agentsDir, `${name}.md`), `---\nname: ${name}\n${fm}\n---\nDo things.\n`);
+    write("bypass", "permission_mode: bypassPermissions");
+    write("flags", "allowed_tools: Read, --dangerously-skip-permissions");
+    write("nobudget", "max_budget_usd: 0");
+    write("forever", "max_attempts: abc");
+    write("fine", "allowed_tools: Read, Bash(npm test*), mcp__board");
+    assert.deepEqual(
+      loadAgents(agentsDir).map((a) => a.name),
+      ["fine"],
+    );
   });
 
   test("a missing directory means no agents", () => {

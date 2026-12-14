@@ -108,7 +108,7 @@ picks: todo
 unassigned: false
 model: sonnet
 permission_mode: acceptEdits
-allowed_tools: Read, Grep, Glob, Edit, Write, Bash(git *), Bash(npm *), Bash(npx *)
+allowed_tools: Read, Grep, Glob, Edit, Write, Bash(git status*), Bash(git diff*), Bash(git add *), Bash(git commit *), Bash(npm test*)
 timeout_min: 30
 max_budget_usd: 2
 max_attempts: 3
@@ -122,6 +122,7 @@ You are the tester. You make sure the change in your task is covered by tests.
 Every field is described in [Agent files](/reference/agent-files). Files are reloaded every few seconds.
 
 <Warning>
-  The editor validates what it writes; a file you edit by hand is read as it is. In particular nothing stops a
-  hand-written file from using `permission_mode: bypassPermissions`. Think twice before you do.
+  A file you edit by hand gets the same checks as the editor when the runner loads it: one with
+  `permission_mode: bypassPermissions`, a tool that looks like a command-line flag or a limit out of range is skipped,
+  with the error in the server's output.
 </Warning>

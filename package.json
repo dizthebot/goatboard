@@ -14,7 +14,7 @@
     "test": "node --test \"src/**/*.test.ts\"",
     "test:coverage": "node --test --experimental-test-coverage --test-coverage-exclude=\"src/**/*.test.ts\" \"src/**/*.test.ts\"",
     "check": "npm run lint && npm run typecheck && npm test && npm run build",
-    "postinstall": "npm --prefix web install"
+    "postinstall": "npm --prefix web ci"
   },
   "keywords": [],
   "author": "Pedro Martín González",

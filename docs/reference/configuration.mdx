@@ -9,6 +9,7 @@ description: "Environment variables, settings, and the files GoatBoard creates."
 |---|---|---|---|
 | `PORT` | server | `7777` | Port to listen on. The server always binds to `127.0.0.1`. |
 | `BOARD_DB` | server | `board.db` | Path of the SQLite database, relative to the directory you start the server from. |
+| `BOARD_AGENT_ENV` | runner | empty | Comma-separated names of extra environment variables passed to agents. Agents get only a small set by default; see [Agent files](/reference/agent-files#the-command-a-run-uses). |
 | `BOARD_URL` | CLI | `http://localhost:7777` | Where the CLI finds the server. |
 | `BOARD_AS` | CLI | `human` | The name the CLI acts under. |
 

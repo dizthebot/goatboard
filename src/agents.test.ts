@@ -46,6 +46,16 @@ describe("validateAgent", () => {
     assert.throws(() => validateAgent({ name: "x1", model: "sonnet\nenabled: true" }), /model/);
   });
 
+  test("allowed tools cannot smuggle command-line flags", () => {
+    for (const t of ["--dangerously-skip-permissions", "--permission-mode=bypassPermissions", "-p", "Read --x", "Bash(git *) extra"]) {
+      assert.throws(() => validateAgent({ name: "x1", allowed_tools: ["Read", t] }), /tool name/, t);
+    }
+    assert.deepEqual(
+      validateAgent({ name: "x1", allowed_tools: ["Read", "Bash(npm run test:*)", "mcp__board", "WebFetch(domain:example.com)"] }).allowed_tools,
+      ["Read", "Bash(npm run test:*)", "mcp__board", "WebFetch(domain:example.com)"],
+    );
+  });
+
   test("does not allow bypassing permissions", () => {
     assert.throws(() => validateAgent({ name: "x1", permission_mode: "bypassPermissions" }), /permission_mode/);
   });

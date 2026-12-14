@@ -3,6 +3,7 @@ import { join, relative, resolve } from "node:path";
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { streamSSE } from "hono/streaming";
 import { AGENTS_DIR, deleteAgent, saveAgent } from "./agents.ts";
 import * as board from "./db.ts";
@@ -15,7 +16,16 @@ const LOCAL_HOSTS = ["localhost", "127.0.0.1", "[::1]"];
 app.onError((err, c) => {
   const code = err instanceof board.BoardError ? err.code : 500;
   if (code === 500) console.error(err);
-  return c.json({ error: err.message }, code as 400);
+  // internal errors stay in the server's log: their messages can hold file paths and SQL
+  return c.json({ error: code === 500 ? "internal error" : err.message }, code as 400);
+});
+
+// The UI may not be framed by another site, which could trick a click on "start agents".
+app.use("*", async (c, next) => {
+  await next();
+  c.header("X-Frame-Options", "DENY");
+  c.header("Content-Security-Policy", "frame-ancestors 'none'");
+  c.header("X-Content-Type-Options", "nosniff");
 });
 
 // only accept requests addressed to localhost (blocks DNS-rebinding from web pages)
@@ -42,6 +52,12 @@ app.use("*", async (c, next) => {
   }
   await next();
 });
+
+// No request needs more than this; a bigger one is refused before it is read.
+const MAX_BODY = 1024 * 1024;
+const limit = bodyLimit({ maxSize: MAX_BODY, onError: (c) => c.json({ error: `request body is larger than ${MAX_BODY} bytes` }, 413) });
+app.use("/api/*", limit);
+app.use("/mcp", limit);
 
 const actor = (c: { req: { header: (k: string) => string | undefined } }) => c.req.header("x-actor") ?? "human";
 const id = (s: string) => {
@@ -197,6 +213,9 @@ app.get("/api/stream", (c) =>
     board.bus.off("event", send);
   }),
 );
+
+// an unknown API path is an error, not the UI's index.html
+app.all("/api/*", (c) => c.json({ error: "not found" }, 404));
 
 // ---------- UI (built by `npm run build`) ----------
 const dist = resolve(import.meta.dirname, "../web/dist");

@@ -1896,6 +1896,10 @@ function Palette({
 // ---------------------------------------------------------------- agent editor
 
 const BASE_TOOLS = ["Read", "Grep", "Glob"];
+/** Reading the history only. Broad rules such as Bash(git *) or Bash(node *) are as good as a full shell. */
+const GIT_READ = ["Bash(git status*)", "Bash(git diff*)", "Bash(git log*)", "Bash(git show*)"];
+/** Reading the history, and committing on the task's branch. */
+const GIT_COMMIT = [...GIT_READ, "Bash(git add *)", "Bash(git commit *)"];
 const TOOL_SUGGESTIONS = [
   "Read",
   "Grep",
@@ -1903,13 +1907,12 @@ const TOOL_SUGGESTIONS = [
   "Edit",
   "Write",
   "WebFetch",
-  "Bash(git *)",
-  "Bash(npm *)",
-  "Bash(npx *)",
-  "Bash(node *)",
+  ...GIT_COMMIT,
+  "Bash(npm test*)",
+  "Bash(npm run test*)",
   "Bash(pytest *)",
   "Bash(go test *)",
-  "Bash(make *)",
+  "Bash(make test*)",
   "Bash(ls *)",
 ];
 
@@ -1921,7 +1924,7 @@ const blankAgent = (): AgentConfig => ({
   unassigned: false,
   model: "sonnet",
   permission_mode: "acceptEdits",
-  allowed_tools: [...BASE_TOOLS, "Edit", "Write", "Bash(git *)"],
+  allowed_tools: [...BASE_TOOLS, "Edit", "Write", ...GIT_COMMIT],
   timeout_min: 30,
   max_budget_usd: 2,
   max_attempts: 3,
@@ -1936,7 +1939,7 @@ const TEMPLATES: Record<"blank" | "tester" | "docs" | "security", () => AgentCon
     ...blankAgent(),
     name: "tester",
     description: "Writes and runs tests for a change, and fixes tests that fail",
-    allowed_tools: [...BASE_TOOLS, "Edit", "Write", "Bash(git *)", "Bash(npm *)", "Bash(npx *)", "Bash(pytest *)", "Bash(go test *)"],
+    allowed_tools: [...BASE_TOOLS, "Edit", "Write", ...GIT_COMMIT, "Bash(npm test*)", "Bash(npm run test*)", "Bash(pytest *)", "Bash(go test *)"],
     prompt: `You are the tester. You make sure the change in your task is covered by tests.
 - Read the thread and the diff on your branch to understand what changed.
 - Add or update tests next to the code, following the project's existing style. Run the whole suite.
@@ -1947,7 +1950,7 @@ const TEMPLATES: Record<"blank" | "tester" | "docs" | "security", () => AgentCon
     ...blankAgent(),
     name: "docs",
     description: "Writes and updates documentation: READMEs, guides and code comments",
-    allowed_tools: [...BASE_TOOLS, "Edit", "Write", "Bash(git *)"],
+    allowed_tools: [...BASE_TOOLS, "Edit", "Write", ...GIT_COMMIT],
     max_budget_usd: 1,
     prompt: `You are the documentation writer.
 - Read the code you are documenting before writing about it; never describe behaviour you have not checked.
@@ -1960,7 +1963,7 @@ const TEMPLATES: Record<"blank" | "tester" | "docs" | "security", () => AgentCon
     name: "security",
     description: "Audits code for security issues and reports findings; does not change code",
     permission_mode: "default",
-    allowed_tools: [...BASE_TOOLS, "Bash(git *)", "Bash(npm audit*)"],
+    allowed_tools: [...BASE_TOOLS, ...GIT_READ, "Bash(npm audit*)"],
     max_budget_usd: 1,
     prompt: `You are the security reviewer. You audit; you do not change code.
 - Look for injection, unsafe deserialization, secrets in code, missing auth checks, path traversal and unsafe defaults.
@@ -2378,7 +2381,7 @@ function NewTask({
           <span className="label">{L.workdir}</span>
           <span className="input-icon">
             {Icon.folder}
-            <input className="mono" placeholder="~/own_stuff/my-repo" value={f.workdir} onChange={(e) => setF({ ...f, workdir: e.target.value })} />
+            <input className="mono" placeholder="~/code/my-repo" value={f.workdir} onChange={(e) => setF({ ...f, workdir: e.target.value })} />
           </span>
           <span className="hint">{L.workdirHint}</span>
         </label>

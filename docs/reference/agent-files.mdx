@@ -14,7 +14,7 @@ description: Reviews finished work in the Review column: approves it or sends it
 picks: review
 model: sonnet
 permission_mode: default
-allowed_tools: Read, Grep, Glob, Bash(git *), Bash(npm test*), Bash(npm run *), Bash(npx *), Bash(ls *), Bash(cat *), Bash(pytest *), Bash(go test *), Bash(python3 *), Bash(node *), Bash(make *)
+allowed_tools: Read, Grep, Glob, Bash(git status*), Bash(git diff*), Bash(git log*), Bash(git show*), Bash(ls *), Bash(npm test*), Bash(npm run test*), Bash(pytest *), Bash(go test *), Bash(make test*)
 timeout_min: 15
 max_budget_usd: 1
 max_attempts: 2
@@ -47,13 +47,14 @@ The body, trimmed, is passed with `--append-system-prompt`. An empty body adds n
 - Only `key: value` lines are read; a value may be wrapped in single or double quotes, which are removed.
 - Unknown keys are ignored.
 - `true` is the only value that turns `unassigned` or `enabled` on; anything else is `false`.
-- A file without a frontmatter block or without `name` is skipped, and the error is printed in the server's output.
+- A file without a frontmatter block or without `name`, or with a value outside the [limits](#limits), is skipped,
+  and the error is printed in the server's output.
 - Files are read in alphabetical order, which is also the order in which the runner offers agents work.
 
-## Limits applied by the editor
+## Limits
 
 The [agent editor](/guides/custom-agents) and the `POST /api/agents` and `PUT /api/agents/:name` endpoints check each
-value before writing the file:
+value before writing the file, and the runner checks files edited by hand the same way when it loads them:
 
 | Field | Accepted values |
 |---|---|
@@ -62,13 +63,14 @@ value before writing the file:
 | `description` | One line, up to 200 characters. |
 | `model` | Letters, digits, `.`, `-`, `[` and `]`, up to 64 characters. |
 | `permission_mode` | `default`, `acceptEdits` or `plan`. |
-| `allowed_tools` | No commas or newlines, up to 120 characters each. Duplicates are removed. |
+| `allowed_tools` | A tool name, optionally followed by a rule in parentheses (`Read`, `Bash(npm test*)`), up to 120 characters each, with no commas or newlines. Nothing that starts with `-`. Duplicates are removed. |
 | `timeout_min` | Whole number from 1 to 240. |
 | `max_budget_usd` | More than 0, up to 100, or empty. |
 | `max_attempts` | Whole number from 1 to 10. |
 | prompt | Up to 20,000 characters. |
 
-Files edited by hand are not checked against these limits.
+A file that breaks any of these limits is skipped, and the error is printed in the server's output. That includes
+`permission_mode: bypassPermissions`: agents run unattended, so no agent file can turn permission checks off.
 
 ## The command a run uses
 
@@ -82,6 +84,7 @@ claude -p "<prompt for this task and kind of run>" \
   --setting-sources project,local --disable-slash-commands \
   --permission-mode <permission_mode> \
   --allowedTools mcp__board <allowed_tools...> \
+  --disallowedTools "Bash(git config*)" "Bash(git -c*)" "Bash(git -C*)" "Edit(.claude/**)" "Write(.claude/**)" \
   --append-system-prompt "<body>" \
   --model <model> \
   --max-budget-usd <max_budget_usd>
@@ -92,5 +95,15 @@ The last three are only added when set. `logs/mcp-<name>.json` points the run at
 `--setting-sources project,local` skips your user settings, with the plugins and hooks enabled there, and
 `--disable-slash-commands` turns off skills and slash commands. Settings in the repository the agent works on still
 apply. An agent without a `model` uses Claude Code's default model, not the one in your user settings.
-`CLAUDECODE` and every `CLAUDE_CODE_*` variable are removed from the environment, so a board started from inside a
+The run gets only part of the server's environment: `PATH`, `HOME`, the user, shell, locale, terminal and temporary
+folder variables, proxy and certificate settings, and every `ANTHROPIC_*` variable, so `claude` can sign in. Other
+variables, such as tokens and cloud credentials, are left out; list the ones an agent needs, comma-separated, in
+`BOARD_AGENT_ENV`. `CLAUDECODE` and the `CLAUDE_CODE_*` variables are never passed, so a board started from inside a
 Claude Code session launches clean runs.
+
+No agent may run `git config`, `git -c` or `git -C`, which could set hooks or `core.fsmonitor` in the repository's
+shared configuration and run commands outside the agent's permissions, nor edit `.claude/`, whose settings the next
+run in the same worktree would load. The runner's own git commands ignore repository hooks and `core.fsmonitor`.
+
+Each run is started in its own process group. Stopping it, or its timeout, sends `SIGTERM` to the whole group and
+`SIGKILL` 5 seconds later, so test servers and shells it started stop too. Logs are only readable by your user.

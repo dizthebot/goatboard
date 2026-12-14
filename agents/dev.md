@@ -6,7 +6,7 @@ picks: todo
 unassigned: false
 model: sonnet
 permission_mode: acceptEdits
-allowed_tools: Read, Grep, Glob, Edit, Write, Bash(git *), Bash(npm *), Bash(npx *), Bash(node *), Bash(ls *), Bash(mkdir *), Bash(cat *), Bash(python3 *), Bash(pytest *), Bash(go *), Bash(make *)
+allowed_tools: Read, Grep, Glob, Edit, Write, Bash(git status*), Bash(git diff*), Bash(git log*), Bash(git show*), Bash(git add *), Bash(git commit *), Bash(git restore *), Bash(git mv *), Bash(git rm *), Bash(npm install*), Bash(npm ci*), Bash(npm test*), Bash(npm run *), Bash(pytest *), Bash(go build *), Bash(go test *), Bash(go vet *), Bash(make test*), Bash(make build*), Bash(ls *), Bash(mkdir *)
 timeout_min: 30
 max_budget_usd: 3
 max_attempts: 3

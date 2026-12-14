@@ -14,9 +14,15 @@ what each agent is allowed to do.
 - **Writes only from local pages.** Requests that change something are refused when they carry an `Origin` that is not
   local, and `/api/` writes must be `application/json`. A page you visit cannot change the board, create agents or
   start the runner with a cross-site form.
+- **No framing.** Every response carries `X-Frame-Options: DENY` and `frame-ancestors 'none'`, so another site cannot
+  load the board in a hidden frame and trick you into clicking it.
+- **Size limits.** Request bodies over 1 MB are refused.
 
-There is no login: anything running on your machine under your user can use the API, and the `x-actor` header is a
-label, not authentication.
+There is no login. Listening on `127.0.0.1` keeps other machines out, but not other accounts on the same machine:
+**anything running on your machine, under any user, can use the API**, which means creating agents and starting runs
+as you. Only run the board on a machine you do not share. The `x-actor` header, and the `?agent=` and `role` an agent
+connects with, are labels, not authentication: an agent that can reach the API (for example with a tool that runs
+code) can act as another agent or as `human`, and can move a task to *Done* without a review.
 
 ## What an agent can do
 
@@ -26,7 +32,13 @@ Each run is `claude -p` with:
   `plan` only reads and proposes. In a non-interactive run anything not allowed is denied, because nobody is there to
   approve it.
 - **The agent's allowed tools**, plus the board's own MCP tools. Narrow `Bash(...)` rules (such as `Bash(npm test*)`)
-  are much safer than broad ones.
+  are much safer than broad ones, but be clear about what a rule allows: `Bash(node *)`, `Bash(python3 *)`,
+  `Bash(npx *)`, `Bash(npm *)`, `Bash(make *)` and `Bash(git *)` each let the agent run any code it likes, so they are
+  as good as a full shell. Running a project's tests (`npm test`, `pytest`) also runs that project's code.
+- **Tools no agent gets.** `git config`, `git -c` and `git -C`, which could plant hooks in the repository's shared
+  configuration, and edits to `.claude/`, whose settings the next run would load.
+- **A trimmed environment.** Agents get `PATH`, `HOME`, locale, proxy and `ANTHROPIC_*` variables, not every secret the
+  server was started with. Add more with `BOARD_AGENT_ENV`.
 - **No other MCP servers, and none of your own setup.** Runs get only the board's MCP server (`--strict-mcp-config`).
   They skip your user settings (`--setting-sources project,local`), so plugins and hooks you enabled for yourself are
   not loaded, and they have no skills or slash commands (`--disable-slash-commands`). The settings of the repository
@@ -34,8 +46,12 @@ Each run is `claude -p` with:
 - **A working directory**: a dedicated git worktree when the task is on a repository. Agents are told to stay inside
   it; what actually limits them is the permission mode and the tools.
 
-The agent editor cannot set `bypassPermissions`, and checks every value before it writes an agent file. Files edited by
-hand are read as they are.
+No agent can run with `bypassPermissions`. The agent editor checks every value before it writes an agent file, and the
+runner checks files edited by hand the same way when it loads them, skipping any that fail. Allowed tools must be
+tool names, so none can reach `claude` as a command-line flag.
+
+Each run is its own process group: stopping a run, its timeout, or stopping the server ends everything it started.
+Run logs, which hold every tool result, are only readable by your user.
 
 ## What is up to you
 
@@ -44,6 +60,12 @@ hand are read as they are.
 - **Spending.** Agents start paused. Keep the daily budget and the per-run limits at levels you are comfortable with.
   See [Running agents](/guides/running-agents).
 - **Tools.** Every tool you allow an agent is something it can do unattended. Start narrow.
+- **What agents read.** Agents read text from task descriptions, comments, other agents and the code they work on.
+  Any of it can contain instructions (prompt injection), so assume an agent may do anything its tools allow. The
+  default agents run the project's tests, which means running the project's code: only hand them repositories you
+  trust.
+- **Working directories.** A task's working directory can be any folder except `/` and your home folder. Prefer git
+  repositories, which get their own worktree.
 - **Secrets.** Agents can read whatever their tools let them read, which can include files outside the working
   directory. Keep secrets out of the repositories you hand to them and out of reach of the tools you allow.
 
