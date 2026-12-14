@@ -34,6 +34,7 @@ export interface Task {
   lease_until: number | null;
   created_by: string;
   attempts: number;
+  pr_url: string | null;
   created_at: number;
   updated_at: number;
 }
@@ -103,10 +104,14 @@ export interface Run {
   ended_at: number | null;
 }
 
+/** What the board does on GitHub when a task reaches review. */
+export type PrMode = "off" | "open";
+
 export interface RunnerState {
   enabled: boolean;
   concurrency: number;
   daily_budget_usd: number;
+  pull_requests: PrMode;
   spent_today: number;
   running: Run[];
 }

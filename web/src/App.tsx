@@ -9,6 +9,7 @@ import {
   duration,
   type InboxItem,
   type LogLine,
+  type PrMode,
   type Run,
   type RunnerState,
   STATUSES,
@@ -76,6 +77,7 @@ function useBoard() {
       "task.released",
       "task.lease_expired",
       "task.handled",
+      "task.pr",
       "message.created",
       "run.started",
       "run.ended",
@@ -938,6 +940,23 @@ function Settings({ r, guard }: { r: RunnerState | null; guard: Guard }) {
                   />
                 </span>
               </label>
+              <div className="set-section">GitHub</div>
+              <div className="set-row" title={L.prModeTitle}>
+                <span>{L.pullRequests}</span>
+                <div className="seg">
+                  {(["off", "open"] as PrMode[]).map((m) => (
+                    <button
+                      type="button"
+                      key={m}
+                      aria-pressed={r.pull_requests === m}
+                      className={r.pull_requests === m ? "on" : ""}
+                      onClick={() => guard(api.setRunner({ pull_requests: m }))}
+                    >
+                      {L.prMode[m]}
+                    </button>
+                  ))}
+                </div>
+              </div>
             </>
           )}
         </div>
@@ -1183,6 +1202,8 @@ function useEventText() {
         return L.ev.leaseExpired;
       case "task.handled":
         return L.ev.handled;
+      case "task.pr":
+        return L.ev.pr;
       case "message.created":
         return L.ev.commented(String(p.body).slice(0, 120));
       case "run.started":
@@ -1500,6 +1521,17 @@ function TaskDetailView({
               {t.workdir ?? <span className="muted">{L.tempFolder}</span>}
             </span>
           </dd>
+          {t.pr_url && (
+            <>
+              <dt>{L.pullRequest}</dt>
+              <dd className="static">
+                {Icon.link}
+                <a className="mono ellipsis" href={t.pr_url} target="_blank" rel="noreferrer">
+                  {t.pr_url.replace(/^https:\/\/github\.com\//, "")}
+                </a>
+              </dd>
+            </>
+          )}
           {t.depends_on.length > 0 && (
             <>
               <dt>{L.dependsOn}</dt>

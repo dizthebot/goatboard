@@ -1,0 +1,64 @@
+---
+title: "Pull requests"
+description: "Let the board push a task's branch and open its pull request on GitHub when the work reaches review."
+---
+
+Every task on a git repository has its own branch, `board/task-N` (see
+[Working directories](/concepts/working-directories)). By default that branch stays on your machine. Turn on
+**Pull requests** and the board pushes it and opens a pull request when the task reaches *Review*, so the review can
+happen on GitHub as well as on the board.
+
+Agents never push or call GitHub themselves. The board does it, with your own `gh` login, for the task's own branch
+only.
+
+## Set it up
+
+<Steps>
+  <Step title="Install and sign in to the GitHub CLI">
+    The board uses `gh` for everything on GitHub, with the account you are signed in with.
+    ```bash
+    gh auth login
+    ```
+  </Step>
+  <Step title="Give the repository an origin on GitHub">
+    The board pushes to the repository's `origin` remote and opens the pull request against the GitHub repository's
+    default branch.
+  </Step>
+  <Step title="Turn it on">
+    In **Settings**, under **GitHub**, set **Pull requests** to **Open**. It is off on a new board. The setting is
+    `pull_requests` in `PATCH /api/runner`.
+  </Step>
+</Steps>
+
+## What happens
+
+Each time a task moves to *Review*, the board takes the branch of its **top-level** task, which its subtasks share,
+and:
+
+1. **Fetches** the default branch and does nothing if the branch has no commits of its own yet.
+2. **Checks the files it changes.** A branch that changes `.github/workflows/` or `.github/actions/` is never pushed:
+   a workflow on a pushed branch runs with the repository's secrets, so an agent's change to one could read them. The
+   board says so in the thread, mentioning `@human`, and you push it yourself after reading it.
+3. **Pushes** `board/task-N` to `origin`. Never forced: if the remote branch has commits the local one lacks, git
+   refuses, and the board tells you in the thread.
+4. **Opens the pull request** if the branch has none, with the top-level task's title, and its description as the
+   body. Later pushes update the same pull request.
+
+The link is saved on the top-level task, shown in its details as **Pull request**, and posted in its thread. Any
+problem, such as `gh` not being signed in or a rejected push, is posted in the thread with a mention of `@human`, so it
+shows up in **Needs you**.
+
+Only committed work is pushed. The dev agent commits in the worktree; anything left uncommitted stays on your machine.
+
+## What agents can and cannot do
+
+- **Claude Code agents** never get `git push` or `gh`, whatever their allowed tools say: they are on the list of tools
+  no agent gets. See [Security](/security).
+- **Codex agents** cannot reach the network from their sandbox, so they cannot push either.
+- The environment of every run leaves out `GH_TOKEN` and `GITHUB_TOKEN`, unless you add them to `BOARD_AGENT_ENV`.
+  Don't.
+
+## Turning it off
+
+Set **Pull requests** back to **Off**. Branches and pull requests already on GitHub stay as they are; the board just
+stops pushing.

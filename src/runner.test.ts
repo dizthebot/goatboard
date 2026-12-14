@@ -7,7 +7,7 @@ import { after, describe, test } from "node:test";
 // runner.ts imports db.ts, which opens its database on import.
 const dir = mkdtempSync(join(tmpdir(), "goatboard-test-"));
 process.env.BOARD_DB = join(dir, "board.db");
-const { agentEnv, codexCommand, parseLine } = await import("./runner.ts");
+const { agentEnv, codexCommand, getSettings, parseLine, setSettings } = await import("./runner.ts");
 const { loadAgents } = await import("./agents.ts");
 after(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -69,6 +69,15 @@ describe("parseLine (claude stream-json → log lines)", () => {
       line({ type: "stderr", text: { nested: true } }),
     ];
     for (const l of odd) assert.doesNotThrow(() => parseLine(l), l);
+  });
+});
+
+describe("settings", () => {
+  test("pull requests are off until the person turns them on, and only known modes are accepted", () => {
+    assert.equal(getSettings().pull_requests, "off");
+    assert.equal(setSettings({ pull_requests: "open" }).pull_requests, "open");
+    assert.throws(() => setSettings({ pull_requests: "always" as never }), /pull_requests must be one of: off, open/);
+    setSettings({ pull_requests: "off" });
   });
 });
 

@@ -59,7 +59,9 @@ make test
 - Board rules live in `db.ts` and must stay atomic: a claim is one
   `UPDATE … RETURNING` inside `BEGIN IMMEDIATE`. Every change emits an event on
   `bus` so the UI and the runner react; keep that when you add one.
-- The runner never pushes or merges. Agents work on `board/task-N` branches.
+- Agents never push or merge, and never get `gh`. Only `github.ts` talks to GitHub,
+  with the person's credentials, for a task's own `board/task-N` branch, and
+  only when the `pull_requests` setting allows it.
 - The server only listens on 127.0.0.1 and rejects other `Host` headers. Do not
   loosen that: the API can start processes on this machine.
 - Tests that import `db.ts` set `process.env.BOARD_DB` to a temporary file

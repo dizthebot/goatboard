@@ -23,6 +23,8 @@ export interface Task {
   created_by: string;
   attempts: number;
   handled_id: number;
+  /** the pull request the board opened for this tree's branch (set on the top task only) */
+  pr_url: string | null;
   created_at: number;
   updated_at: number;
 }
@@ -152,6 +154,7 @@ if (!cols.includes("attempts")) db.exec("ALTER TABLE tasks ADD COLUMN attempts I
 if (!cols.includes("type")) db.exec("ALTER TABLE tasks ADD COLUMN type TEXT NOT NULL DEFAULT 'task' CHECK (type IN ('task','feature','bug','epic'))");
 // the last message id the person running the board has marked as handled in this task
 if (!cols.includes("handled_id")) db.exec("ALTER TABLE tasks ADD COLUMN handled_id INTEGER NOT NULL DEFAULT 0");
+if (!cols.includes("pr_url")) db.exec("ALTER TABLE tasks ADD COLUMN pr_url TEXT");
 
 function checkType(type: unknown) {
   if (type != null && !TASK_TYPES.includes(type as TaskType)) throw new BoardError(`invalid type: ${type}`);
@@ -346,6 +349,12 @@ export function updateTask(id: number, patch: TaskPatch, actor = "human", note?:
   emit("task.updated", actor, id, { before, after: task });
   if (patch.status === "done" && before.status !== "done" && task.parent_id) maybeCompleteParent(task.parent_id);
   return task;
+}
+
+/** Records the pull request the board opened for a tree's branch. */
+export function setPrUrl(id: number, url: string | null) {
+  db.prepare("UPDATE tasks SET pr_url = ?, updated_at = ? WHERE id = ?").run(url, now(), id);
+  emit("task.pr", "system", id, { pr_url: url });
 }
 
 /** When every subtask is done, a parent waiting on them moves to review. */

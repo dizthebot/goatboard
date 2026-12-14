@@ -16,7 +16,7 @@ parent and all its subtasks, and their reviews, work in the same place.
     Later runs for that task and its subtasks reuse the same worktree. The dev commits there; the reviewer reads the
     diff there. Your own checkout of the repository is never touched.
 
-    The runner never pushes or merges. When the task is done, review the branch and merge it yourself, then remove the
+    Agents never push or merge. When the task is done, review the branch and merge it yourself, then remove the
     worktree with `git worktree remove` (or `make clean` followed by `git worktree prune` in the repository).
   </Tab>
   <Tab title="A plain folder">
@@ -31,6 +31,9 @@ parent and all its subtasks, and their reviews, work in the same place.
 
 A leading `~` in the path is expanded to your home directory. If the directory does not exist, the run cannot start:
 the task is released with a note in the thread and moves to *Blocked*.
+
+On a repository with a GitHub `origin`, the board can push `board/task-N` and open its pull request when the task
+reaches review. It is off by default; see [Pull requests](/guides/pull-requests).
 
 Agents are told to modify files only inside their working directory. That instruction is part of the prompt, not a
 sandbox: what an agent can actually do is decided by its permission mode and allowed tools. See

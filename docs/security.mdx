@@ -47,7 +47,8 @@ A Claude Code run is `claude -p` with:
   `Bash(npx *)`, `Bash(npm *)`, `Bash(make *)` and `Bash(git *)` each let the agent run any code it likes, so they are
   as good as a full shell. Running a project's tests (`npm test`, `pytest`) also runs that project's code.
 - **Tools no agent gets.** `git config`, `git -c` and `git -C`, which could plant hooks in the repository's shared
-  configuration; edits to `.claude/`, whose settings the next run would load; and reading `board.token` or `logs/`.
+  configuration; `git push` and `gh`, since anything on GitHub goes through the board (see below); edits to
+  `.claude/`, whose settings the next run would load; and reading `board.token` or `logs/`.
 - **A trimmed environment.** Agents get `PATH`, `HOME`, locale, proxy and `ANTHROPIC_*` variables (Codex runs also
   `CODEX_*` and `OPENAI_*`), not every secret the server was started with. Add more with `BOARD_AGENT_ENV`.
 - **No other MCP servers, and none of your own setup.** Runs get only the board's MCP server (`--strict-mcp-config`).
@@ -69,10 +70,24 @@ anyone for approval, the board's MCP server as the only one, and your `~/.codex/
 limits writes and network but not reads, so a Codex agent can read `board.token` and the run logs; set `BOARD_TOKEN`
 and delete the file if that matters to you. See [Codex agents](/guides/codex).
 
+## GitHub
+
+Agents never push or call GitHub. With [Pull requests](/guides/pull-requests) turned on (it is off by default), the
+board itself pushes a task's `board/task-N` branch and opens its pull request, with your `gh` login:
+
+- **Only that branch**, and never with a force push.
+- **Never a branch that changes `.github/workflows/` or `.github/actions/`.** A workflow on a pushed branch runs with
+  the repository's secrets, so an agent that edits one could read them. You push those yourself after reading them.
+- **Your GitHub credentials stay with the board.** Runs do not get `GH_TOKEN` or `GITHUB_TOKEN`, and their git
+  commands run without your repository's hooks.
+
+Pushing still runs your repository's CI on code an agent wrote. Treat it as you would a pull request from someone you
+do not fully trust: CI that uses secrets on pull requests can be made to leak them by the code under test.
+
 ## What is up to you
 
-- **Merging.** The runner never pushes or merges. Agents commit on `board/task-N` branches; review the diff before you
-  merge it.
+- **Merging.** The board never merges. Agents commit on `board/task-N` branches; review the diff, or the pull request,
+  before you merge it.
 - **Spending.** Agents start paused. Keep the daily budget and the per-run limits at levels you are comfortable with.
   See [Running agents](/guides/running-agents).
 - **Tools.** Every tool you allow an agent is something it can do unattended. Start narrow.

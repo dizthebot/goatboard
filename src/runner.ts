@@ -6,6 +6,7 @@ import { basename, join, resolve } from "node:path";
 import { AGENTS_DIR, type AgentConfig, loadAgents, sandboxFor, TOOL_PATTERN } from "./agents.ts";
 import { issueRunToken, revokeRunToken, TOKEN_FILE } from "./auth.ts";
 import * as board from "./db.ts";
+import { PR_MODES, type PrMode, rootOf, syncPr } from "./github.ts";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const LOG_DIR = join(ROOT, "logs");
@@ -20,12 +21,15 @@ const KILL_GRACE_MS = 5_000;
 /**
  * Tools no agent gets, whatever its allowed tools say. `git config`, `git -c` and `git -C <dir> config` can set hooks,
  * fsmonitor or aliases that run commands, in the repository's shared config; `.claude/` holds the
- * settings (hooks, permissions) that the next run in the same worktree would load.
+ * settings (hooks, permissions) that the next run in the same worktree would load. Pushing and GitHub are the
+ * board's job (github.ts), done with the person's credentials and its own checks, never an agent's.
  */
 const DENIED_TOOLS = [
   "Bash(git config*)",
   "Bash(git -c*)",
   "Bash(git -C*)",
+  "Bash(git push*)",
+  "Bash(gh *)",
   "Edit(.claude/**)",
   "Write(.claude/**)",
   // the board token is the person's key to the board; logs hold other runs' tokens and transcripts
@@ -119,14 +123,18 @@ export interface RunnerSettings {
   enabled: boolean;
   concurrency: number;
   daily_budget_usd: number;
+  /** what the board does on GitHub when a task reaches review (github.ts) */
+  pull_requests: PrMode;
 }
-const DEFAULTS: RunnerSettings = { enabled: false, concurrency: 2, daily_budget_usd: 10 };
+const DEFAULTS: RunnerSettings = { enabled: false, concurrency: 2, daily_budget_usd: 10, pull_requests: "off" };
 
 export const getSettings = (): RunnerSettings => ({ ...DEFAULTS, ...board.getSetting<Partial<RunnerSettings>>("runner", {}) });
 export const setSettings = (patch: Partial<RunnerSettings>) => {
   for (const k of ["concurrency", "daily_budget_usd"] as const) {
     if (patch[k] != null && !Number.isFinite(patch[k])) throw new board.BoardError(`${k} must be a number`);
   }
+  if (patch.pull_requests != null && !PR_MODES.includes(patch.pull_requests))
+    throw new board.BoardError(`pull_requests must be one of: ${PR_MODES.join(", ")}`);
   const next = { ...getSettings(), ...patch };
   board.setSetting("runner", next);
   return next;
@@ -650,6 +658,14 @@ export function tick() {
   }
 }
 
+/** A task reaching review pushes its tree's branch and opens the pull request, when the board does that. */
+function onTaskUpdated(taskId: number, { before, after }: { before: board.Task; after: board.Task }) {
+  if (after.status !== "review" || before.status === "review" || getSettings().pull_requests === "off") return;
+  try {
+    syncPr(rootOf(taskId).id).catch((e) => console.error("[github]", e));
+  } catch {}
+}
+
 export function startRunner(p: number) {
   port = p;
   getAgents();
@@ -659,6 +675,7 @@ export function startRunner(p: number) {
   }
   board.bus.on("event", (ev: board.BoardEvent) => {
     if (["task.created", "task.updated", "message.created", "settings.updated", "task.released"].includes(ev.type)) setImmediate(tick);
+    if (ev.type === "task.updated" && ev.task_id) onTaskUpdated(ev.task_id, ev.payload as { before: board.Task; after: board.Task });
   });
   setInterval(() => {
     getAgents();

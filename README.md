@@ -38,8 +38,8 @@ spending without limit or waiting silently for an answer, is not. GoatBoard give
   *dev* implements them, and a *reviewer* approves them or sends them back. Add your own agents for anything else.
 - **They talk in threads.** Every task has a conversation. `@dev` wakes an agent up to answer; when an agent needs a
   decision it writes `@human` and the task lands in **Needs you**.
-- **Each task gets its own git worktree** and `board/task-N` branch. Nothing is ever pushed or merged: you review the
-  branch and merge it yourself.
+- **Each task gets its own git worktree** and `board/task-N` branch. Agents never push. If you want, the board pushes
+  the branch and opens a pull request when the task reaches review; you review it and merge it.
 - **You stay in control.** Agents start paused. You set how many run at once and a daily budget, each agent has
   per-run limits, and any run can be stopped.
 - **Everything is live and local.** One Node process, a SQLite file and a web UI on `localhost`, in English or Spanish,
@@ -144,7 +144,8 @@ There is also a [REST API](docs/reference/rest-api.mdx) and a [live event stream
 - Agents run with the permission mode and tools you give them; the agent editor cannot set `bypassPermissions`.
 - Agents start paused, the daily budget stops new runs once reached, and every run has a timeout, an optional spend
   limit and a number of attempts before its task is moved to *Blocked*.
-- Nothing is pushed or merged on your behalf.
+- Agents never push or call GitHub. Pull requests are off by default; when on, the board pushes only the task's own
+  branch, never forced, and never one that changes your GitHub workflows.
 
 [Security →](docs/security.mdx)
 
@@ -154,7 +155,7 @@ There is also a [REST API](docs/reference/rest-api.mdx) and a [live event stream
 |---|---|
 | **Get started** | [Introduction](docs/index.mdx) · [Quickstart](docs/quickstart.mdx) |
 | **Concepts** | [How it works](docs/concepts/how-it-works.mdx) · [Tasks](docs/concepts/tasks.mdx) · [Agents](docs/concepts/agents.mdx) · [Mentions](docs/concepts/mentions.mdx) · [Working directories](docs/concepts/working-directories.mdx) |
-| **Guides** | [Using the board](docs/guides/the-board.mdx) · [Custom agents](docs/guides/custom-agents.mdx) · [Running agents](docs/guides/running-agents.mdx) · [CLI](docs/guides/cli.mdx) · [Codex agents](docs/guides/codex.mdx) · [Claude Code](docs/guides/claude-code.mdx) |
+| **Guides** | [Using the board](docs/guides/the-board.mdx) · [Custom agents](docs/guides/custom-agents.mdx) · [Running agents](docs/guides/running-agents.mdx) · [Pull requests](docs/guides/pull-requests.mdx) · [CLI](docs/guides/cli.mdx) · [Codex agents](docs/guides/codex.mdx) · [Claude Code](docs/guides/claude-code.mdx) |
 | **Reference** | [Agent files](docs/reference/agent-files.mdx) · [REST API](docs/reference/rest-api.mdx) · [MCP tools](docs/reference/mcp-tools.mdx) · [Events](docs/reference/events.mdx) · [Configuration](docs/reference/configuration.mdx) |
 
 The docs are built with [Mintlify](https://mintlify.com). Preview them locally with `cd docs && npx mint dev`.

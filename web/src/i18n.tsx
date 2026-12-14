@@ -1,5 +1,5 @@
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from "react";
-import type { Run, Status } from "./api.ts";
+import type { PrMode, Run, Status } from "./api.ts";
 
 export type Lang = "es" | "en";
 export type ThemePref = "system" | "light" | "dark";
@@ -82,6 +82,7 @@ const es = {
     released: (col: string) => `soltó la tarea → ${col}`,
     leaseExpired: "plazo caducado",
     handled: "marcada como atendida",
+    pr: "abrió la pull request",
     commented: (body: string) => `comentó: ${body}`,
     started: (kind: Run["kind"]) => `empezó a ${kind === "review" ? "revisar" : kind === "mention" ? "responder" : "trabajar"}`,
     ended: (status: string, cost: string) => `terminó (${status})${cost}`,
@@ -180,6 +181,10 @@ const es = {
   themeLabel: "Tema",
   themeShort: { light: "Claro", system: "Sistema", dark: "Oscuro" } as Record<ThemePref, string>,
   dailyBudget: "Presupuesto diario",
+  pullRequests: "Pull requests",
+  prMode: { off: "No", open: "Abrir" } as Record<PrMode, string>,
+  prModeTitle: "Al pasar una tarea a Revisión, el tablero sube su rama board/task-N y abre una pull request con tus credenciales de gh",
+  pullRequest: "Pull request",
   newAgent: "Nuevo agente",
   editAgent: (n: string) => `Editar ${n}`,
   createAgent: "Crear agente",
@@ -309,6 +314,7 @@ const en: Dict = {
     released: (col) => `released the task → ${col}`,
     leaseExpired: "claim expired",
     handled: "marked as handled",
+    pr: "opened the pull request",
     commented: (body) => `commented: ${body}`,
     started: (kind) => `started ${kind === "review" ? "reviewing" : kind === "mention" ? "replying" : "working"}`,
     ended: (status, cost) => `finished (${status})${cost}`,
@@ -404,6 +410,10 @@ const en: Dict = {
   themeLabel: "Theme",
   themeShort: { light: "Light", system: "System", dark: "Dark" },
   dailyBudget: "Daily budget",
+  pullRequests: "Pull requests",
+  prMode: { off: "Off", open: "Open" },
+  prModeTitle: "When a task reaches Review, the board pushes its board/task-N branch and opens a pull request with your gh credentials",
+  pullRequest: "Pull request",
   newAgent: "New agent",
   editAgent: (n) => `Edit ${n}`,
   createAgent: "Create agent",
