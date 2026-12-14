@@ -91,6 +91,11 @@ app.post("/api/claim", async (c) => {
   return c.json({ task });
 });
 
+app.get("/api/needs-you", (c) => c.json(board.needsYou()));
+app.post("/api/tasks/:id/handled", (c) => {
+  board.markHandled(id(c.req.param("id")), actor(c));
+  return c.body(null, 204);
+});
 app.get("/api/inbox/:agent", (c) => c.json(board.inbox(c.req.param("agent"), Number(c.req.query("since") ?? 0))));
 app.get("/api/events", (c) => c.json(board.listEvents(Number(c.req.query("since") ?? 0))));
 

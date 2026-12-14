@@ -22,6 +22,7 @@ export interface Task {
   lease_until: number | null;
   created_by: string;
   attempts: number;
+  handled_id: number;
   created_at: number;
   updated_at: number;
 }
@@ -77,6 +78,7 @@ db.exec(`
     status TEXT NOT NULL DEFAULT 'todo'
       CHECK (status IN ('backlog','todo','in_progress','review','blocked','done')),
     type TEXT NOT NULL DEFAULT 'task' CHECK (type IN ('task','feature','bug','epic')),
+    handled_id INTEGER NOT NULL DEFAULT 0,
     assignee TEXT,
     parent_id INTEGER REFERENCES tasks(id),
     priority INTEGER NOT NULL DEFAULT 0,
@@ -148,6 +150,8 @@ db.exec(`
 const cols = (db.prepare("PRAGMA table_info(tasks)").all() as { name: string }[]).map((c) => c.name);
 if (!cols.includes("attempts")) db.exec("ALTER TABLE tasks ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0");
 if (!cols.includes("type")) db.exec("ALTER TABLE tasks ADD COLUMN type TEXT NOT NULL DEFAULT 'task' CHECK (type IN ('task','feature','bug','epic'))");
+// the last message id the person running the board has marked as handled in this task
+if (!cols.includes("handled_id")) db.exec("ALTER TABLE tasks ADD COLUMN handled_id INTEGER NOT NULL DEFAULT 0");
 
 function checkType(type: unknown) {
   if (type != null && !TASK_TYPES.includes(type as TaskType)) throw new BoardError(`invalid type: ${type}`);
@@ -560,6 +564,33 @@ export function inbox(agent: string, sinceId = 0, limit = 50) {
        ORDER BY m.id DESC LIMIT ?`,
     )
     .all(sinceId, agent, `%@${agent}%`, limit);
+}
+
+const MENTIONS_HUMAN = "(' ' || m.body || ' ') LIKE '%@human%'";
+
+/**
+ * What needs the person running the board: for each task that is not done, its latest mention of @human, unless
+ * the person has written in that task since, or marked it as handled.
+ */
+export function needsYou() {
+  return db
+    .prepare(
+      `SELECT m.*, t.title AS task_title, t.status AS task_status FROM messages m JOIN tasks t ON t.id = m.task_id
+       WHERE m.author != 'human' AND ${MENTIONS_HUMAN} AND t.status != 'done'
+         AND m.id > t.handled_id
+         AND m.id > COALESCE((SELECT MAX(h.id) FROM messages h WHERE h.task_id = t.id AND h.author = 'human'), 0)
+         AND m.id = (SELECT MAX(m2.id) FROM messages m2 WHERE m2.task_id = t.id AND m2.author != 'human'
+                       AND (' ' || m2.body || ' ') LIKE '%@human%')
+       ORDER BY m.id DESC`,
+    )
+    .all();
+}
+
+/** Clear a task from Needs you until someone mentions @human in it again. */
+export function markHandled(taskId: number, actor = "human") {
+  if (!getTaskRow(taskId)) throw new BoardError(`task ${taskId} not found`, 404);
+  db.prepare("UPDATE tasks SET handled_id = (SELECT COALESCE(MAX(id), 0) FROM messages WHERE task_id = ?) WHERE id = ?").run(taskId, taskId);
+  emit("task.handled", actor, taskId);
 }
 
 // ---------- agents & events ----------

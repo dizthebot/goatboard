@@ -34,7 +34,7 @@ function useBoard() {
   const [logTick, setLogTick] = useState(0);
 
   const refresh = useCallback(async () => {
-    const [t, a, r, e, i] = await Promise.all([api.tasks(), api.agents(), api.runner(), api.events(), api.inbox("human")]);
+    const [t, a, r, e, i] = await Promise.all([api.tasks(), api.agents(), api.runner(), api.events(), api.needsYou()]);
     setTasks(t);
     setAgents(a);
     setRunner(r);
@@ -75,6 +75,7 @@ function useBoard() {
       "task.claimed",
       "task.released",
       "task.lease_expired",
+      "task.handled",
       "message.created",
       "run.started",
       "run.ended",
@@ -630,7 +631,7 @@ export default function App() {
           <ActivityList events={b.events} onOpen={setOpenId} />
         ) : (
           <>
-            {view.kind === "needs" && b.inbox.length > 0 && <InboxStrip items={b.inbox} onOpen={setOpenId} />}
+            {view.kind === "needs" && b.inbox.length > 0 && <InboxStrip items={b.inbox} onOpen={setOpenId} guard={guard} />}
             <TaskList
               tasks={visible}
               byId={byId}
@@ -1136,22 +1137,27 @@ function Row({
   );
 }
 
-function InboxStrip({ items, onOpen }: { items: InboxItem[]; onOpen: (id: number) => void }) {
+function InboxStrip({ items, onOpen, guard }: { items: InboxItem[]; onOpen: (id: number) => void; guard: Guard }) {
   const { t: L } = usePrefs();
   return (
     <div className="inbox">
       {items.map((m) => (
-        <button type="button" key={m.id} className="inbox-item" onClick={() => onOpen(m.task_id)}>
-          <Avatar name={m.author} size={24} />
-          <span className="inbox-text">
-            <span className="inbox-meta">
-              <b>{m.author}</b> · #{m.task_id} {m.task_title} · {L.ago(ago(m.created_at))}
+        <div key={m.id} className="inbox-card">
+          <button type="button" className="inbox-item" onClick={() => onOpen(m.task_id)}>
+            <Avatar name={m.author} size={24} />
+            <span className="inbox-text">
+              <span className="inbox-meta">
+                <b>{m.author}</b> · #{m.task_id} {m.task_title} · {L.ago(ago(m.created_at))}
+              </span>
+              <span className="inbox-body">
+                <Rich text={m.body} />
+              </span>
             </span>
-            <span className="inbox-body">
-              <Rich text={m.body} />
-            </span>
-          </span>
-        </button>
+          </button>
+          <button type="button" className="btn ghost tiny inbox-done" title={L.markHandledTip} onClick={() => guard(api.markHandled(m.task_id))}>
+            ✓ {L.markHandled}
+          </button>
+        </div>
       ))}
     </div>
   );
@@ -1175,6 +1181,8 @@ function useEventText() {
         return L.ev.released(st(p.status));
       case "task.lease_expired":
         return L.ev.leaseExpired;
+      case "task.handled":
+        return L.ev.handled;
       case "message.created":
         return L.ev.commented(String(p.body).slice(0, 120));
       case "run.started":

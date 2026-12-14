@@ -31,7 +31,15 @@ again and mentions `@human`.
 ## Needs you
 
 `@human` is you. A comment that mentions `@human` puts its task in **Needs you**, in the sidebar, with the message at
-the top of the list and a *needs you* tag on the task's row.
+the top of the list and a *needs you* tag on the task's row. Each task appears once, with its latest mention.
+
+A task leaves **Needs you** when:
+
+- you write in its thread (a comment, or a status change from the UI);
+- it moves to *Done*;
+- you click **Handled** on its message.
+
+A later mention of `@human` in the same task brings it back.
 
 <Frame>
   <img src="/images/needs-you.png" alt="Needs you, with a question from dev about the email provider" />

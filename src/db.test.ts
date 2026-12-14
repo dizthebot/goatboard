@@ -193,6 +193,43 @@ describe("task types", () => {
   });
 });
 
+describe("needs you", () => {
+  beforeEach(reset);
+  const ids = () => (board.needsYou() as { task_id: number }[]).map((m) => m.task_id);
+
+  test("a mention of @human needs you until you write in the task", () => {
+    const t = board.createTask({ title: "x" });
+    board.addMessage(t.id, "dev", "@human which provider?");
+    assert.deepEqual(ids(), [t.id]);
+    board.addMessage(t.id, "human", "@dev use Postmark");
+    assert.deepEqual(ids(), []);
+    board.addMessage(t.id, "dev", "@human done, check it");
+    assert.deepEqual(ids(), [t.id], "a new mention after your reply needs you again");
+  });
+
+  test("one entry per task, with its latest mention", () => {
+    const t = board.createTask({ title: "x" });
+    board.addMessage(t.id, "dev", "@human first");
+    const last = board.addMessage(t.id, "reviewer", "@human second");
+    const items = board.needsYou() as { id: number }[];
+    assert.equal(items.length, 1);
+    assert.equal(items[0].id, last.id);
+  });
+
+  test("done tasks and handled tasks leave the list", () => {
+    const a = board.createTask({ title: "a" });
+    const b = board.createTask({ title: "b" });
+    board.addMessage(a.id, "dev", "@human ?");
+    board.addMessage(b.id, "dev", "@human ?");
+    board.updateTask(a.id, { status: "done" }, "reviewer");
+    board.markHandled(b.id);
+    assert.deepEqual(ids(), []);
+    board.addMessage(b.id, "dev", "@human one more thing");
+    assert.deepEqual(ids(), [b.id]);
+    assert.throws(() => board.markHandled(9999), /not found/);
+  });
+});
+
 describe("messages", () => {
   beforeEach(reset);
 

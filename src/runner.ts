@@ -192,7 +192,7 @@ Never end your turn without updating the task.`;
 You were mentioned in task #${taskId} by ${wakeMsg?.author}:
 "${wakeMsg?.body}"
 
-Answer with board.comment on #${taskId} (mention them back with @${wakeMsg?.author} if they need to read it).
+Answer with board.comment on #${taskId}. Mention @${wakeMsg?.author} back only if you need something from them (a decision, an answer, an action): a mention of @human puts the task in their "Needs you" list, so do not mention them just to confirm or to say nothing is needed.
 Do only what the message asks for; do not claim or change the task's status unless explicitly asked.`;
 }
 

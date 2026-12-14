@@ -160,6 +160,8 @@ export const api = {
   killRun: (id: number) => req<void>("POST", `/api/runs/${id}/kill`),
   events: () => req<BoardEvent[]>("GET", "/api/events"),
   inbox: (agent: string) => req<InboxItem[]>("GET", `/api/inbox/${agent}`),
+  needsYou: () => req<InboxItem[]>("GET", "/api/needs-you"),
+  markHandled: (id: number) => req<void>("POST", `/api/tasks/${id}/handled`, {}),
 };
 
 export const ago = (ts: number | null) => {

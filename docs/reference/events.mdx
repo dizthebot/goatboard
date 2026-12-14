@@ -36,6 +36,7 @@ An event looks like this:
 | `task.claimed` | An agent claimed a task. | The task. |
 | `task.released` | A claim was released without finishing: failed run, lost run, workdir error. | `agent` and the `status` the task went back to. |
 | `task.lease_expired` | A claim's lease ran out. | Empty. |
+| `task.handled` | The task was marked as handled in *Needs you*. | Empty. |
 | `message.created` | Someone commented. | The message and the `mentions` it contains. |
 | `run.started` | The runner started a run. | The run. |
 | `run.ended` | A run ended. | The run, with its status and cost. |

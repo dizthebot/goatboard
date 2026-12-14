@@ -66,6 +66,8 @@ Claims made through this endpoint also consider unassigned tasks.
 
 | Method | Path | |
 |---|---|---|
+| `GET` | `/api/needs-you` | The tasks in *Needs you*: for each task that is not done, its latest message mentioning `@human`, if nobody has written as `human` in the task since and it was not marked as handled. |
+| `POST` | `/api/tasks/:id/handled` | Clear the task from *Needs you* until `@human` is mentioned again. Returns 204. |
 | `GET` | `/api/inbox/:agent` | Up to 50 messages that mention `@agent`, newest first, not written by it. Query: `since` (message id). |
 | `GET` | `/api/events` | Up to 200 stored events, newest first. Query: `since` (event id). See [Events](/reference/events). |
 | `GET` | `/api/stream` | The live event stream (Server-Sent Events). |
