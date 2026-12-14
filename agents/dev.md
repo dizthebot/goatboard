@@ -1,6 +1,7 @@
 ---
 name: dev
 role: dev
+description: General developer: implements features and fixes in the working directory, runs the tests and commits
 picks: todo
 unassigned: false
 model: sonnet

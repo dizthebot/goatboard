@@ -1,6 +1,7 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   type Agent,
+  type AgentConfig,
   agentColor,
   ago,
   api,
@@ -170,6 +171,14 @@ const Icon = {
     <>
       <circle cx="8" cy="8" r="6" {...stroke} />
       <path d="M2 8h12M8 2c1.8 1.7 2.6 3.7 2.6 6S9.8 12.3 8 14C6.2 12.3 5.4 10.3 5.4 8S6.2 3.7 8 2z" {...stroke} />
+    </>,
+  ),
+  gear: svg(
+    15,
+    <>
+      <circle cx="8" cy="8" r="2.2" {...stroke} />
+      <path d="M8 1.8v1.6M8 12.6v1.6M14.2 8h-1.6M3.4 8H1.8M12.4 3.6l-1.1 1.1M4.7 11.3l-1.1 1.1M12.4 12.4l-1.1-1.1M4.7 4.7L3.6 3.6" {...stroke} />
+      <circle cx="8" cy="8" r="4.6" {...stroke} />
     </>,
   ),
   enter: svg(12, <path d="M13 3.5v4a2 2 0 01-2 2H3.5m0 0L6 7M3.5 9.5L6 12" {...stroke} />),
@@ -416,6 +425,7 @@ export default function App() {
   const [view, setView] = useState<View>({ kind: "all" });
   const [creating, setCreating] = useState<Partial<Task> | null>(null);
   const [palette, setPalette] = useState(false);
+  const [agentEdit, setAgentEdit] = useState<{ name: string | null } | null>(null);
   const [filter, setFilter] = useState("");
   const [hideDone, setHideDone] = useState(() => localStorage.getItem("hideDone") === "1");
   const [error, setError] = useState<string | null>(null);
@@ -471,7 +481,7 @@ export default function App() {
         setPalette((p) => !p);
         return;
       }
-      if ((e.target as HTMLElement).closest("input,textarea,select,[contenteditable]") || palette || creating) return;
+      if ((e.target as HTMLElement).closest("input,textarea,select,[contenteditable]") || palette || creating || agentEdit) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const move = (d: number) => {
         if (!ordered.length) return;
@@ -492,7 +502,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [ordered, openId, palette, creating, view, byId, guard]);
+  }, [ordered, openId, palette, creating, agentEdit, view, byId, guard]);
 
   // keep the selected row in view while moving with the keyboard
   useEffect(() => {
@@ -512,7 +522,7 @@ export default function App() {
 
   return (
     <div className={`app ${openId != null ? "has-detail" : ""}`}>
-      <Sidebar b={b} view={view} setView={setView} onPalette={() => setPalette(true)} guard={guard} />
+      <Sidebar b={b} view={view} setView={setView} onPalette={() => setPalette(true)} onEditAgent={(name) => setAgentEdit({ name })} guard={guard} />
 
       <main className="list-pane">
         <div className="topbar">
@@ -521,6 +531,17 @@ export default function App() {
             {title}
           </h1>
           {view.kind !== "activity" && <span className="count">{visible.length}</span>}
+          {view.kind === "agent" && b.agents.some((a) => a.name === view.name && a.configured) && (
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={() => setAgentEdit({ name: view.name })}
+              title={L.editAgent(view.name)}
+              aria-label={L.editAgent(view.name)}
+            >
+              {Icon.gear}
+            </button>
+          )}
           <span className="grow" />
           {view.kind !== "activity" && (
             <>
@@ -615,7 +636,21 @@ export default function App() {
             if (view.kind === "activity") setView({ kind: "all" });
           }}
           onNew={() => setCreating({})}
+          onEditAgent={(name) => setAgentEdit({ name })}
           setView={setView}
+          guard={guard}
+        />
+      )}
+      {agentEdit && (
+        <AgentEditor
+          key={agentEdit.name ?? "new"}
+          name={agentEdit.name}
+          onClose={() => setAgentEdit(null)}
+          onSaved={(name) => {
+            setAgentEdit(null);
+            setView({ kind: "agent", name });
+            b.refresh().catch(() => {});
+          }}
           guard={guard}
         />
       )}
@@ -639,7 +674,21 @@ export default function App() {
 
 // ---------------------------------------------------------------- sidebar
 
-function Sidebar({ b, view, setView, onPalette, guard }: { b: B; view: View; setView: (v: View) => void; onPalette: () => void; guard: Guard }) {
+function Sidebar({
+  b,
+  view,
+  setView,
+  onPalette,
+  onEditAgent,
+  guard,
+}: {
+  b: B;
+  view: View;
+  setView: (v: View) => void;
+  onPalette: () => void;
+  onEditAgent: (name: string | null) => void;
+  guard: Guard;
+}) {
   const { t: L } = usePrefs();
   const r = b.runner;
   const nav = (v: View, icon: ReactNode, label: string, count?: number, alert?: boolean) => {
@@ -674,9 +723,14 @@ function Sidebar({ b, view, setView, onPalette, guard }: { b: B; view: View; set
         {nav({ kind: "activity" }, Icon.pulse, L.activity)}
       </nav>
 
-      {b.agents.length > 0 && (
+      {
         <>
-          <div className="nav-head">{L.agents}</div>
+          <div className="nav-head">
+            <span>{L.agents}</span>
+            <button type="button" className="icon-btn tiny" onClick={() => onEditAgent(null)} title={L.newAgent} aria-label={L.newAgent}>
+              {Icon.plus}
+            </button>
+          </div>
           <nav className="nav">
             {b.agents.map((a) => {
               const run = r?.running.find((x) => x.agent === a.name);
@@ -706,12 +760,12 @@ function Sidebar({ b, view, setView, onPalette, guard }: { b: B; view: View; set
             })}
           </nav>
         </>
-      )}
+      }
 
       <div className="grow" />
 
       {r && <RunnerCard r={r} guard={guard} />}
-      <Prefs />
+      <Settings r={r} guard={guard} />
     </aside>
   );
 }
@@ -719,7 +773,6 @@ function Sidebar({ b, view, setView, onPalette, guard }: { b: B; view: View; set
 function RunnerCard({ r, guard }: { r: RunnerState; guard: Guard }) {
   const { t: L } = usePrefs();
   const pct = Math.min(100, (r.spent_today / Math.max(r.daily_budget_usd, 0.01)) * 100);
-  const setConc = (n: number) => guard(api.setRunner({ concurrency: Math.max(1, Math.min(8, n)) }));
   return (
     <div className={`runner ${r.enabled ? "on" : ""}`}>
       <label className="switch" title={L.runnerTitle}>
@@ -731,33 +784,11 @@ function RunnerCard({ r, guard }: { r: RunnerState; guard: Guard }) {
         </span>
       </label>
 
-      <div className="runner-row" title={L.concurrencyTitle}>
-        <span>{L.atOnce}</span>
-        <span className="stepper">
-          <button type="button" onClick={() => setConc(r.concurrency - 1)} disabled={r.concurrency <= 1} aria-label="−">
-            −
-          </button>
-          <b>{r.concurrency}</b>
-          <button type="button" onClick={() => setConc(r.concurrency + 1)} disabled={r.concurrency >= 8} aria-label="+">
-            +
-          </button>
-        </span>
-      </div>
-
       <div className={`budget ${pct >= 100 ? "over" : pct > 75 ? "warn" : ""}`} title={L.budgetTitle}>
         <div className="runner-row">
           <span>{L.today}</span>
           <span className="money">
-            <b>${r.spent_today.toFixed(2)}</b> {L.of} $
-            <input
-              type="number"
-              min={0}
-              step={1}
-              defaultValue={r.daily_budget_usd}
-              key={r.daily_budget_usd}
-              onBlur={(e) => guard(api.setRunner({ daily_budget_usd: Number(e.target.value) }))}
-              onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-            />
+            <b>${r.spent_today.toFixed(2)}</b> {L.of} ${r.daily_budget_usd}
           </span>
         </div>
         <div className="meter">
@@ -774,37 +805,102 @@ function RunnerCard({ r, guard }: { r: RunnerState; guard: Guard }) {
   );
 }
 
-function Prefs() {
+/** Everything you set once and rarely touch: language, theme and the runner's limits. */
+function Settings({ r, guard }: { r: RunnerState | null; guard: Guard }) {
   const { lang, setLang, theme, setTheme, t: L } = usePrefs();
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && (e.stopPropagation(), setOpen(false));
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey, true);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey, true);
+    };
+  }, [open]);
+
   const themes: { v: ThemePref; icon: ReactNode }[] = [
     { v: "light", icon: Icon.sun },
     { v: "system", icon: Icon.monitor },
     { v: "dark", icon: Icon.moon },
   ];
+  const setConc = (n: number) => guard(api.setRunner({ concurrency: Math.max(1, Math.min(8, n)) }));
+
   return (
-    <div className="prefs">
-      <div className="seg" title={L.language}>
-        {(["en", "es"] as Lang[]).map((l) => (
-          <button type="button" key={l} aria-pressed={lang === l} className={lang === l ? "on" : ""} onClick={() => setLang(l)}>
-            {l.toUpperCase()}
-          </button>
-        ))}
-      </div>
-      <div className="seg">
-        {themes.map(({ v, icon }) => (
-          <button
-            type="button"
-            key={v}
-            aria-pressed={theme === v}
-            aria-label={L.theme[v]}
-            className={theme === v ? "on" : ""}
-            onClick={() => setTheme(v)}
-            title={L.theme[v]}
-          >
-            {icon}
-          </button>
-        ))}
-      </div>
+    <div className="settings" ref={ref}>
+      <button type="button" className={`nav-item settings-btn ${open ? "on" : ""}`} onClick={() => setOpen(!open)} aria-expanded={open}>
+        <span className="nav-icon">{Icon.gear}</span>
+        <span className="nav-label">{L.settings}</span>
+      </button>
+      {open && (
+        <div className="settings-pop" role="dialog" aria-label={L.settings}>
+          <div className="set-section">{L.appearance}</div>
+          <div className="set-row">
+            <span>{L.language}</span>
+            <div className="seg">
+              {(["en", "es"] as Lang[]).map((l) => (
+                <button type="button" key={l} aria-pressed={lang === l} className={lang === l ? "on" : ""} onClick={() => setLang(l)}>
+                  {l === "en" ? "English" : "Español"}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="set-row">
+            <span>{L.themeLabel}</span>
+            <div className="seg">
+              {themes.map(({ v, icon }) => (
+                <button
+                  type="button"
+                  key={v}
+                  aria-pressed={theme === v}
+                  className={theme === v ? "on" : ""}
+                  onClick={() => setTheme(v)}
+                  title={L.theme[v]}
+                >
+                  {icon}
+                  <span>{L.themeShort[v]}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {r && (
+            <>
+              <div className="set-section">{L.agents}</div>
+              <div className="set-row" title={L.concurrencyTitle}>
+                <span>{L.atOnce}</span>
+                <span className="stepper">
+                  <button type="button" onClick={() => setConc(r.concurrency - 1)} disabled={r.concurrency <= 1} aria-label="−">
+                    −
+                  </button>
+                  <b>{r.concurrency}</b>
+                  <button type="button" onClick={() => setConc(r.concurrency + 1)} disabled={r.concurrency >= 8} aria-label="+">
+                    +
+                  </button>
+                </span>
+              </div>
+              <label className="set-row" title={L.budgetTitle}>
+                <span>{L.dailyBudget}</span>
+                <span className="money-input">
+                  $
+                  <input
+                    type="number"
+                    min={0}
+                    step={1}
+                    defaultValue={r.daily_budget_usd}
+                    key={r.daily_budget_usd}
+                    onBlur={(e) => guard(api.setRunner({ daily_budget_usd: Number(e.target.value) }))}
+                    onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+                  />
+                </span>
+              </label>
+            </>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -1570,6 +1666,7 @@ function Palette({
   onClose,
   onOpen,
   onNew,
+  onEditAgent,
   setView,
   guard,
 }: {
@@ -1579,6 +1676,7 @@ function Palette({
   onClose: () => void;
   onOpen: (id: number) => void;
   onNew: () => void;
+  onEditAgent: (name: string | null) => void;
   setView: (v: View) => void;
   guard: Guard;
 }) {
@@ -1609,6 +1707,16 @@ function Palette({
         section: "commands",
         run: () => setTheme(resolvedTheme === "dark" ? "light" : "dark"),
       },
+      { key: "agent-new", label: L.newAgent, icon: Icon.plus, section: "commands", run: () => onEditAgent(null) },
+      ...b.agents
+        .filter((a) => a.configured)
+        .map<Command>((a) => ({
+          key: `agent-${a.name}`,
+          label: L.editAgentCmd(a.name),
+          icon: <Avatar name={a.name} size={16} />,
+          section: "commands",
+          run: () => onEditAgent(a.name),
+        })),
       { key: "lang", label: L.switchLanguage, icon: Icon.globe, section: "commands", run: () => setLang(lang === "es" ? "en" : "es") },
     ];
     if (current) {
@@ -1640,7 +1748,7 @@ function Palette({
       run: () => onOpen(t.id),
     }));
     return [...cmds, ...tasks];
-  }, [L, b.runner, b.tasks, current, agentNames, lang, resolvedTheme, onNew, onOpen, setView, setTheme, setLang, guard]);
+  }, [L, b.runner, b.tasks, b.agents, current, agentNames, lang, resolvedTheme, onNew, onOpen, onEditAgent, setView, setTheme, setLang, guard]);
 
   const results = useMemo(() => {
     const s = q.trim().toLowerCase();
@@ -1701,6 +1809,348 @@ function Palette({
           })}
         </div>
       </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- agent editor
+
+const BASE_TOOLS = ["Read", "Grep", "Glob"];
+const TOOL_SUGGESTIONS = [
+  "Read",
+  "Grep",
+  "Glob",
+  "Edit",
+  "Write",
+  "WebFetch",
+  "Bash(git *)",
+  "Bash(npm *)",
+  "Bash(npx *)",
+  "Bash(node *)",
+  "Bash(pytest *)",
+  "Bash(go test *)",
+  "Bash(make *)",
+  "Bash(ls *)",
+];
+
+const blankAgent = (): AgentConfig => ({
+  name: "",
+  role: "",
+  description: "",
+  picks: "todo",
+  unassigned: false,
+  model: "sonnet",
+  permission_mode: "acceptEdits",
+  allowed_tools: [...BASE_TOOLS, "Edit", "Write", "Bash(git *)"],
+  timeout_min: 30,
+  max_budget_usd: 2,
+  max_attempts: 3,
+  enabled: true,
+  prompt: "",
+});
+
+/** Starting points for common roles; everything stays editable. */
+const TEMPLATES: Record<"blank" | "tester" | "docs" | "security", () => AgentConfig> = {
+  blank: blankAgent,
+  tester: () => ({
+    ...blankAgent(),
+    name: "tester",
+    description: "Writes and runs tests for a change, and fixes tests that fail",
+    allowed_tools: [...BASE_TOOLS, "Edit", "Write", "Bash(git *)", "Bash(npm *)", "Bash(npx *)", "Bash(pytest *)", "Bash(go test *)"],
+    prompt: `You are the tester. You make sure the change in your task is covered by tests.
+- Read the thread and the diff on your branch to understand what changed.
+- Add or update tests next to the code, following the project's existing style. Run the whole suite.
+- If a test fails because of a real bug, do not hide it: describe it in a comment and set status "blocked" with @human.
+- Commit the tests with a clear message (never push), then set status "review" with how to run them.`,
+  }),
+  docs: () => ({
+    ...blankAgent(),
+    name: "docs",
+    description: "Writes and updates documentation: READMEs, guides and code comments",
+    allowed_tools: [...BASE_TOOLS, "Edit", "Write", "Bash(git *)"],
+    max_budget_usd: 1,
+    prompt: `You are the documentation writer.
+- Read the code you are documenting before writing about it; never describe behaviour you have not checked.
+- Write for someone new to the project: what it is, how to run it, how to use it, with commands that work.
+- Keep the existing tone and structure of the docs. Prefer short sections and real examples.
+- Commit your changes (never push), then set status "review" with a summary of what you documented.`,
+  }),
+  security: () => ({
+    ...blankAgent(),
+    name: "security",
+    description: "Audits code for security issues and reports findings; does not change code",
+    permission_mode: "default",
+    allowed_tools: [...BASE_TOOLS, "Bash(git *)", "Bash(npm audit*)"],
+    max_budget_usd: 1,
+    prompt: `You are the security reviewer. You audit; you do not change code.
+- Look for injection, unsafe deserialization, secrets in code, missing auth checks, path traversal and unsafe defaults.
+- For each finding give the file and line, why it is exploitable, and a concrete fix.
+- Post the findings as one comment, mentioning @human if anything is serious, then set status "review".
+- If you find nothing, say what you checked.`,
+  }),
+};
+
+function AgentEditor({ name, onClose, onSaved, guard }: { name: string | null; onClose: () => void; onSaved: (name: string) => void; guard: Guard }) {
+  const { t: L } = usePrefs();
+  const [f, setF] = useState<AgentConfig | null>(name ? null : blankAgent());
+  const [tpl, setTpl] = useState<keyof typeof TEMPLATES>("blank");
+  const [tool, setTool] = useState("");
+  const [advanced, setAdvanced] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (name)
+      api
+        .agentConfig(name)
+        .then((a) => setF({ ...a, role: a.role === a.name ? "" : a.role }))
+        .catch((e: Error) => setErr(e.message));
+  }, [name]);
+
+  if (!f)
+    return (
+      <div className="overlay">
+        <div className="modal agent-modal">{err ?? "…"}</div>
+      </div>
+    );
+
+  const set = (patch: Partial<AgentConfig>) => setF({ ...f, ...patch });
+  const addTool = (t: string) => {
+    const v = t.trim();
+    if (v && !f.allowed_tools.includes(v)) set({ allowed_tools: [...f.allowed_tools, v] });
+    setTool("");
+  };
+  const save = (e?: React.FormEvent) => {
+    e?.preventDefault();
+    setErr(null);
+    const body = { ...f, role: f.role.trim() || f.name.trim() };
+    (name ? api.updateAgent(name, body) : api.createAgent(body)).then((a) => onSaved(a.name)).catch((e: Error) => setErr(e.message));
+  };
+  const remove = () => {
+    if (name && confirm(L.confirmDeleteAgent(name))) guard(api.deleteAgent(name).then(onClose));
+  };
+  const modes = ["default", "acceptEdits", "plan"] as const;
+
+  return (
+    <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <form
+        className="modal agent-modal"
+        onSubmit={save}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") onClose();
+          if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) save();
+        }}
+      >
+        <div className="modal-head">
+          <span className="modal-crumb">{name ? L.editAgent(name) : L.newAgent}</span>
+          {f.file && <span className="muted mono file-path">{f.file}</span>}
+          <span className="grow" />
+          <button type="button" className="icon-btn" onClick={onClose} aria-label={L.close}>
+            {Icon.close}
+          </button>
+        </div>
+
+        <div className="agent-body">
+          {!name && (
+            <div className="field-row">
+              <span className="label">{L.startFrom}</span>
+              <div className="seg tpl">
+                {(["blank", "tester", "docs", "security"] as const).map((k) => (
+                  <button
+                    type="button"
+                    key={k}
+                    className={tpl === k ? "on" : ""}
+                    aria-pressed={tpl === k}
+                    onClick={() => {
+                      setTpl(k);
+                      setF(TEMPLATES[k]());
+                    }}
+                  >
+                    {{ blank: L.tplBlank, tester: L.tplTester, docs: L.tplDocs, security: L.tplSecurity }[k]}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="agent-id">
+            <Avatar name={f.name || "?"} size={40} />
+            <div className="agent-id-fields">
+              <input
+                className="title-input"
+                // biome-ignore lint/a11y/noAutofocus: naming the agent is the first thing to do
+                autoFocus={!name}
+                placeholder={L.agentName}
+                value={f.name}
+                onChange={(e) => set({ name: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "-") })}
+              />
+              <input
+                className="desc-input"
+                placeholder={L.agentDescriptionPlaceholder}
+                value={f.description}
+                maxLength={200}
+                onChange={(e) => set({ description: e.target.value })}
+              />
+            </div>
+            <label className="switch compact" title={L.agentEnabledHint}>
+              <input type="checkbox" checked={f.enabled} onChange={(e) => set({ enabled: e.target.checked })} />
+              <span className="track" />
+              <span className="switch-text">
+                <b>{L.agentEnabled}</b>
+              </span>
+            </label>
+          </div>
+          <span className="hint indent">{L.agentDescriptionHint}</span>
+
+          <div className="field-grid">
+            <div className="field-row">
+              <span className="label">{L.takesWorkFrom}</span>
+              <div className="seg">
+                {(["todo", "review"] as const).map((p) => (
+                  <button type="button" key={p} className={f.picks === p ? "on" : ""} aria-pressed={f.picks === p} onClick={() => set({ picks: p })}>
+                    <StatusIcon s={p} size={12} />
+                    {L.status[p]}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="field-row">
+              <span className="label">{L.model}</span>
+              <div className="seg">
+                {["sonnet", "opus", "haiku", ""].map((m) => (
+                  <button
+                    type="button"
+                    key={m || "default"}
+                    className={(f.model ?? "") === m ? "on" : ""}
+                    aria-pressed={(f.model ?? "") === m}
+                    onClick={() => set({ model: m || undefined })}
+                  >
+                    {m ? m[0].toUpperCase() + m.slice(1) : L.modelDefault}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+          {f.picks === "todo" && (
+            <label className="check">
+              <input type="checkbox" checked={f.unassigned} onChange={(e) => set({ unassigned: e.target.checked })} />
+              {L.alsoUnassigned}
+            </label>
+          )}
+
+          <div className="field">
+            <span className="label">{L.instructions}</span>
+            <textarea className="prompt" rows={9} value={f.prompt} onChange={(e) => set({ prompt: e.target.value })} />
+            <span className="hint">{L.instructionsHint}</span>
+          </div>
+
+          <div className="field">
+            <span className="label">{L.permissions}</span>
+            <div className="seg wide">
+              {modes.map((m) => (
+                <button
+                  type="button"
+                  key={m}
+                  className={f.permission_mode === m ? "on" : ""}
+                  aria-pressed={f.permission_mode === m}
+                  onClick={() => set({ permission_mode: m })}
+                >
+                  {L.permMode[m]}
+                </button>
+              ))}
+            </div>
+            <span className="hint">{L.permModeHint[f.permission_mode]}</span>
+          </div>
+
+          <div className="field">
+            <span className="label">{L.allowedTools}</span>
+            <div className="tools">
+              {f.allowed_tools.map((t) => (
+                <span key={t} className="tool">
+                  <span className="mono">{t}</span>
+                  <button type="button" aria-label="×" onClick={() => set({ allowed_tools: f.allowed_tools.filter((x) => x !== t) })}>
+                    {Icon.close}
+                  </button>
+                </span>
+              ))}
+              <input
+                className="tool-input mono"
+                placeholder={L.addTool}
+                value={tool}
+                onChange={(e) => setTool(e.target.value.replace(/,/g, ""))}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    addTool(tool);
+                  }
+                }}
+              />
+            </div>
+            <div className="tool-suggestions">
+              {TOOL_SUGGESTIONS.filter((t) => !f.allowed_tools.includes(t)).map((t) => (
+                <button type="button" key={t} className="mono" onClick={() => addTool(t)}>
+                  + {t}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="field">
+            <span className="label">{L.limits}</span>
+            <div className="limits">
+              <label>
+                <span>{L.timeoutMin}</span>
+                <input type="number" min={1} max={240} value={f.timeout_min} onChange={(e) => set({ timeout_min: Number(e.target.value) })} />
+              </label>
+              <label>
+                <span>{L.budgetPerRun}</span>
+                <input
+                  type="number"
+                  min={0}
+                  step={0.5}
+                  value={f.max_budget_usd ?? ""}
+                  onChange={(e) => set({ max_budget_usd: e.target.value === "" ? undefined : Number(e.target.value) })}
+                />
+              </label>
+              <label>
+                <span>{L.maxAttempts}</span>
+                <input type="number" min={1} max={10} value={f.max_attempts} onChange={(e) => set({ max_attempts: Number(e.target.value) })} />
+              </label>
+            </div>
+          </div>
+
+          <button type="button" className={`disclosure ${advanced ? "open" : ""}`} onClick={() => setAdvanced(!advanced)}>
+            {Icon.chevron} {L.advanced}
+          </button>
+          {advanced && (
+            <div className="field">
+              <span className="label">{L.roleLabel}</span>
+              <input
+                className="mono plain-input"
+                placeholder={f.name || "role"}
+                value={f.role}
+                onChange={(e) => set({ role: e.target.value.toLowerCase() })}
+              />
+              <span className="hint">{L.roleHint}</span>
+            </div>
+          )}
+        </div>
+
+        {err && <div className="form-error">{err}</div>}
+        <div className="modal-foot">
+          {name && (
+            <button type="button" className="btn ghost danger-text" onClick={remove}>
+              {Icon.trash} {L.delete}
+            </button>
+          )}
+          <span className="grow" />
+          <button type="button" className="btn ghost" onClick={onClose}>
+            {L.cancel}
+          </button>
+          <button type="submit" className="btn primary" disabled={!f.name.trim()}>
+            {name ? L.save : L.createAgent}
+          </button>
+        </div>
+      </form>
     </div>
   );
 }

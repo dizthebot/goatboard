@@ -1,6 +1,7 @@
 ---
 name: reviewer
 role: review
+description: Reviews finished work in the Review column: approves it or sends it back with what to change
 picks: review
 model: sonnet
 permission_mode: default

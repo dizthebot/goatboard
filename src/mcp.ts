@@ -1,6 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { z } from "zod";
+import { AGENTS_DIR, loadAgents } from "./agents.ts";
 import * as board from "./db.ts";
 
 const ok = (data: unknown) => ({ content: [{ type: "text" as const, text: typeof data === "string" ? data : JSON.stringify(data, null, 2) }] });
@@ -133,8 +134,23 @@ Never leave a task you claimed in in_progress when you stop.`,
 
   s.registerTool(
     "list_agents",
-    { description: "Agents on the board and what they are doing.", inputSchema: {} },
-    wrap(() => board.listAgents()),
+    {
+      description:
+        "Agents on the board: what each one is for (description, role, which column it picks from), whether it is enabled, and what it is doing now. Use it to choose an assignee.",
+      inputSchema: {},
+    },
+    wrap(() => {
+      const state = new Map((board.listAgents() as { name: string }[]).map((a) => [a.name, a]));
+      return loadAgents(AGENTS_DIR).map((a) => ({
+        name: a.name,
+        role: a.role,
+        description: a.description,
+        picks: a.picks,
+        takes_unassigned: a.unassigned,
+        enabled: a.enabled,
+        ...(state.get(a.name) ?? {}),
+      }));
+    }),
   );
 
   return s;

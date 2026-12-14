@@ -2,11 +2,10 @@ import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { createWriteStream, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
-import { type AgentConfig, loadAgents } from "./agents.ts";
+import { AGENTS_DIR, type AgentConfig, loadAgents } from "./agents.ts";
 import * as board from "./db.ts";
 
 const ROOT = resolve(import.meta.dirname, "..");
-const AGENTS_DIR = join(ROOT, "agents");
 const LOG_DIR = join(ROOT, "logs");
 const WORKTREES = join(ROOT, ".worktrees");
 const WORKSPACES = join(ROOT, "workspaces");

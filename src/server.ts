@@ -4,11 +4,13 @@ import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
+import { AGENTS_DIR, deleteAgent, saveAgent } from "./agents.ts";
 import * as board from "./db.ts";
 import { handleMcp } from "./mcp.ts";
 import * as runner from "./runner.ts";
 
 const app = new Hono();
+const LOCAL_HOSTS = ["localhost", "127.0.0.1", "[::1]"];
 
 app.onError((err, c) => {
   const code = err instanceof board.BoardError ? err.code : 500;
@@ -19,7 +21,25 @@ app.onError((err, c) => {
 // only accept requests addressed to localhost (blocks DNS-rebinding from web pages)
 app.use("*", async (c, next) => {
   const host = (c.req.header("host") ?? "").replace(/:\d+$/, "");
-  if (!["localhost", "127.0.0.1", "[::1]"].includes(host)) return c.text("forbidden host", 403);
+  if (!LOCAL_HOSTS.includes(host)) return c.text("forbidden host", 403);
+  await next();
+});
+
+// Writes only from this machine's own pages or from non-browser clients (CLI, MCP). A web page you
+// visit could otherwise send a "simple" cross-site POST that skips the CORS preflight.
+app.use("*", async (c, next) => {
+  if (c.req.method === "GET" || c.req.method === "HEAD") return next();
+  const origin = c.req.header("origin");
+  if (origin) {
+    let host = "";
+    try {
+      host = new URL(origin).hostname;
+    } catch {}
+    if (!LOCAL_HOSTS.includes(host)) return c.text("forbidden origin", 403);
+  }
+  if (c.req.path.startsWith("/api/") && !(c.req.header("content-type") ?? "").startsWith("application/json")) {
+    return c.text("content-type must be application/json", 415);
+  }
   await next();
 });
 
@@ -85,6 +105,50 @@ app.get("/api/agents", (c) => {
   }));
   const others = [...state.values()].filter((a) => !configured.some((c) => c.name === a.name)).map((a) => ({ ...a, configured: false }));
   return c.json([...configured, ...others]);
+});
+
+// The agent editor: the same agents/*.md files the runner reads.
+const agentError = (e: unknown) => new board.BoardError((e as Error).message, /not found/.test((e as Error).message) ? 404 : 400);
+const agentChanged = (name: string, c: Parameters<typeof actor>[0]) => {
+  runner.getAgents();
+  board.emit("agent.updated", actor(c), null, { name });
+};
+app.get("/api/agents/:name/config", (c) => {
+  const a = runner.getAgents().find((x) => x.name === c.req.param("name"));
+  if (!a) throw new board.BoardError("agent not found", 404);
+  return c.json({ ...a, file: relative(process.cwd(), a.file) });
+});
+app.post("/api/agents", async (c) => {
+  let a: ReturnType<typeof saveAgent>;
+  try {
+    a = saveAgent(AGENTS_DIR, await c.req.json());
+  } catch (e) {
+    throw agentError(e);
+  }
+  agentChanged(a.name, c);
+  return c.json({ ...a, file: relative(process.cwd(), a.file) }, 201);
+});
+app.put("/api/agents/:name", async (c) => {
+  const previous = c.req.param("name");
+  let a: ReturnType<typeof saveAgent>;
+  try {
+    a = saveAgent(AGENTS_DIR, await c.req.json(), previous);
+  } catch (e) {
+    throw agentError(e);
+  }
+  agentChanged(a.name, c);
+  return c.json({ ...a, file: relative(process.cwd(), a.file) });
+});
+app.delete("/api/agents/:name", (c) => {
+  const name = c.req.param("name");
+  if (runner.liveRuns().some((r) => r.agent === name)) throw new board.BoardError(`${name} is running; stop it first`, 409);
+  try {
+    deleteAgent(AGENTS_DIR, name);
+  } catch (e) {
+    throw agentError(e);
+  }
+  agentChanged(name, c);
+  return c.json({ ok: true });
 });
 
 // ---------- runner ----------

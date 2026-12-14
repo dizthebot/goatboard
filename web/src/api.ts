@@ -53,6 +53,7 @@ export interface TaskDetail extends Task {
 export interface Agent {
   name: string;
   role?: string;
+  description?: string;
   picks?: "todo" | "review";
   unassigned?: boolean;
   model?: string;
@@ -61,6 +62,24 @@ export interface Agent {
   current_task: number | null;
   last_seen: number | null;
   configured: boolean;
+  file?: string;
+}
+
+/** An agent definition as the editor reads and writes it (agents/<name>.md). */
+export interface AgentConfig {
+  name: string;
+  role: string;
+  description: string;
+  picks: "todo" | "review";
+  unassigned: boolean;
+  model?: string;
+  permission_mode: "default" | "acceptEdits" | "plan";
+  allowed_tools: string[];
+  timeout_min: number;
+  max_budget_usd?: number;
+  max_attempts: number;
+  enabled: boolean;
+  prompt: string;
   file?: string;
 }
 
@@ -126,6 +145,10 @@ export const api = {
   deleteTask: (id: number) => req<void>("DELETE", `/api/tasks/${id}`),
   comment: (id: number, body: string) => req<Message>("POST", `/api/tasks/${id}/messages`, { body }),
   agents: () => req<Agent[]>("GET", "/api/agents"),
+  agentConfig: (name: string) => req<AgentConfig>("GET", `/api/agents/${encodeURIComponent(name)}/config`),
+  createAgent: (a: AgentConfig) => req<AgentConfig>("POST", "/api/agents", a),
+  updateAgent: (name: string, a: AgentConfig) => req<AgentConfig>("PUT", `/api/agents/${encodeURIComponent(name)}`, a),
+  deleteAgent: (name: string) => req<void>("DELETE", `/api/agents/${encodeURIComponent(name)}`),
   runner: () => req<RunnerState>("GET", "/api/runner"),
   setRunner: (p: Partial<RunnerState>) => req<RunnerState>("PATCH", "/api/runner", p),
   stopAll: () => req<void>("POST", "/api/runner/stop-all"),

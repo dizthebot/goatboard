@@ -40,11 +40,16 @@ The UI is available in English and Spanish, with light, dark and system themes.
 
 ## Agents
 
-Each file in `agents/*.md` is an agent; they reload on save. Frontmatter fields:
+Each file in `agents/*.md` is an agent; they reload on save. You can also create and edit them from the UI:
+the **+** next to *Agents* in the sidebar, the gear on an agent's page, or ⌘K → "New agent". The editor writes the
+same files, and starts from a blank agent or a template (tester, docs writer, security reviewer).
+
+Frontmatter fields:
 
 | Field | What it is |
 |---|---|
 | `name`, `role` | identity; tasks assigned to either one are theirs |
+| `description` | one line on what it is for; the planner reads it (via `list_agents`) to choose an assignee |
 | `picks` | `todo` or `review`: which column it takes work from |
 | `unassigned` | `true` = also picks up unassigned tasks |
 | `model` | `sonnet`, `opus`, … |
@@ -56,7 +61,9 @@ The body of the file is its role prompt.
 
 ## Safety and limits
 
-- The server only listens on `127.0.0.1` and rejects requests with any other `Host`.
+- The server only listens on `127.0.0.1` and rejects requests with any other `Host`. Writes must be JSON and
+  come from a local origin (or no browser at all), so a web page you visit cannot change the board or its agents.
+- The agent editor cannot set `bypassPermissions`; it validates names, limits and tools before writing a file.
 - In the header: how many agents run at once, the daily budget in USD (once reached, no more agents are launched)
   and **Stop all**. Each run also has its own **Stop** button (the task moves to *Blocked*).
 - Leases: the runner renews a claimed task every minute; if an agent dies, the task goes back to *To do* after 10 minutes.

@@ -1,0 +1,102 @@
+import assert from "node:assert/strict";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, beforeEach, describe, test } from "node:test";
+import { deleteAgent, loadAgents, saveAgent, serializeAgent, validateAgent } from "./agents.ts";
+
+const root = mkdtempSync(join(tmpdir(), "agent-board-agents-"));
+after(() => rmSync(root, { recursive: true, force: true }));
+let dir = "";
+let n = 0;
+beforeEach(() => {
+  dir = mkdtempSync(join(root, `case-${n++}-`));
+});
+
+const tester = {
+  name: "tester",
+  description: "Writes and runs tests",
+  model: "sonnet",
+  allowed_tools: ["Read", "Bash(npm test*)"],
+  max_budget_usd: 1.5,
+  prompt: "You write tests.\n\n---\nA rule after a separator line.",
+};
+
+describe("validateAgent", () => {
+  test("fills the defaults", () => {
+    const a = validateAgent({ name: "Docs" });
+    assert.equal(a.name, "docs");
+    assert.equal(a.role, "docs");
+    assert.equal(a.picks, "todo");
+    assert.equal(a.permission_mode, "acceptEdits");
+    assert.equal(a.timeout_min, 30);
+    assert.equal(a.max_attempts, 3);
+    assert.equal(a.enabled, true);
+  });
+
+  test("rejects names that are unsafe, reserved or used as file paths", () => {
+    for (const name of ["", "a", "../evil", "evil/name", "has space", "1st", "human", "system"]) {
+      assert.throws(() => validateAgent({ name }), /name/, name);
+    }
+  });
+
+  test("rejects values that would break out of their frontmatter line", () => {
+    assert.throws(() => validateAgent({ name: "x1", description: "ok\npermission_mode: bypassPermissions" }), /single line/);
+    assert.throws(() => validateAgent({ name: "x1", allowed_tools: ["Read, Bash(*)"] }), /commas/);
+    assert.throws(() => validateAgent({ name: "x1", model: "sonnet\nenabled: true" }), /model/);
+  });
+
+  test("does not allow bypassing permissions", () => {
+    assert.throws(() => validateAgent({ name: "x1", permission_mode: "bypassPermissions" }), /permission_mode/);
+  });
+
+  test("checks the limits", () => {
+    assert.throws(() => validateAgent({ name: "x1", timeout_min: 0 }), /timeout_min/);
+    assert.throws(() => validateAgent({ name: "x1", max_attempts: 11 }), /max_attempts/);
+    assert.throws(() => validateAgent({ name: "x1", max_budget_usd: -1 }), /max_budget_usd/);
+  });
+});
+
+describe("saving agents", () => {
+  test("a saved agent loads back the same", () => {
+    saveAgent(dir, tester);
+    const [a] = loadAgents(dir);
+    assert.equal(a.name, "tester");
+    assert.equal(a.description, "Writes and runs tests");
+    assert.deepEqual(a.allowed_tools, ["Read", "Bash(npm test*)"]);
+    assert.equal(a.max_budget_usd, 1.5);
+    assert.equal(a.prompt, tester.prompt, "a --- line inside the prompt survives");
+    assert.equal(serializeAgent(validateAgent(a)), serializeAgent(validateAgent(tester)));
+  });
+
+  test("a new agent may not reuse a name", () => {
+    saveAgent(dir, tester);
+    assert.throws(() => saveAgent(dir, tester), /already exists/);
+  });
+
+  test("editing keeps the file; renaming moves it", () => {
+    saveAgent(dir, tester);
+    saveAgent(dir, { ...tester, description: "Better tests" }, "tester");
+    assert.equal(loadAgents(dir)[0].description, "Better tests");
+    saveAgent(dir, { ...tester, name: "qa" }, "tester");
+    assert.deepEqual(
+      loadAgents(dir).map((a) => a.name),
+      ["qa"],
+    );
+    assert.ok(existsSync(join(dir, "qa.md")));
+    assert.ok(!existsSync(join(dir, "tester.md")));
+  });
+
+  test("a rename may not take another agent's name", () => {
+    saveAgent(dir, tester);
+    saveAgent(dir, { ...tester, name: "docs" });
+    assert.throws(() => saveAgent(dir, { ...tester, name: "docs" }, "tester"), /already exists/);
+  });
+
+  test("delete removes the file", () => {
+    saveAgent(dir, tester);
+    deleteAgent(dir, "tester");
+    assert.deepEqual(loadAgents(dir), []);
+    assert.throws(() => deleteAgent(dir, "tester"), /not found/);
+  });
+});

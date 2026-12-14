@@ -1,9 +1,14 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+
+/** Where the runner reads agent definitions from; the UI's agent editor writes here too. */
+export const AGENTS_DIR = join(resolve(import.meta.dirname, ".."), "agents");
 
 export interface AgentConfig {
   name: string;
   role: string;
+  /** one line on what the agent is good at; the planner reads it to pick an assignee */
+  description: string;
   /** which column the agent takes work from */
   picks: "todo" | "review";
   /** also take todo tasks nobody is assigned to */
@@ -18,6 +23,11 @@ export interface AgentConfig {
   prompt: string;
   file: string;
 }
+
+/** Permission modes the editor may set. bypassPermissions is left out on purpose: agents run unattended. */
+export const PERMISSION_MODES = ["default", "acceptEdits", "plan"] as const;
+/** Names that already mean something on the board. */
+const RESERVED = new Set(["human", "system", "anonymous", "me", "you"]);
 
 /** Tiny frontmatter parser: `key: value` lines, lists as comma-separated values. */
 function parse(file: string): AgentConfig {
@@ -35,6 +45,7 @@ function parse(file: string): AgentConfig {
   return {
     name: fm.name,
     role: fm.role || fm.name,
+    description: fm.description || "",
     picks: fm.picks === "review" ? "review" : "todo",
     unassigned: bool(fm.unassigned, false),
     model: fm.model || undefined,
@@ -65,4 +76,115 @@ export function loadAgents(dir: string): AgentConfig[] {
     }
   }
   return out;
+}
+
+export type AgentInput = Omit<AgentConfig, "file">;
+
+/**
+ * Checks and normalises an agent coming from the API. Everything ends up in a
+ * frontmatter line, so no value may contain a newline, and list items no comma.
+ */
+export function validateAgent(input: Partial<AgentInput>): AgentInput {
+  const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+  const oneLine = (field: string, v: string, max: number) => {
+    if (/[\r\n]/.test(v)) throw new Error(`${field} must be a single line`);
+    if (v.length > max) throw new Error(`${field} is longer than ${max} characters`);
+    return v;
+  };
+  const int = (field: string, v: unknown, min: number, max: number, d: number) => {
+    const n = v == null || v === "" ? d : Number(v);
+    if (!Number.isInteger(n) || n < min || n > max) throw new Error(`${field} must be a whole number from ${min} to ${max}`);
+    return n;
+  };
+
+  const name = str(input.name).toLowerCase();
+  if (!/^[a-z][a-z0-9-]{1,31}$/.test(name)) throw new Error("name: 2–32 characters, lowercase letters, digits and dashes, starting with a letter");
+  if (RESERVED.has(name)) throw new Error(`name "${name}" is reserved`);
+  const role = str(input.role).toLowerCase() || name;
+  if (!/^[a-z][a-z0-9-]{0,31}$/.test(role)) throw new Error("role: lowercase letters, digits and dashes");
+
+  const model = str(input.model);
+  if (model && !/^[a-z0-9][a-z0-9.\-[\]]{1,63}$/i.test(model)) throw new Error("model: an alias such as sonnet, or a model id");
+  const permission_mode = str(input.permission_mode) || "acceptEdits";
+  if (!(PERMISSION_MODES as readonly string[]).includes(permission_mode))
+    throw new Error(`permission_mode must be one of ${PERMISSION_MODES.join(", ")}`);
+
+  const tools = (Array.isArray(input.allowed_tools) ? input.allowed_tools : []).map((t) => str(t)).filter(Boolean);
+  for (const t of tools) {
+    if (/[,\r\n]/.test(t) || t.length > 120) throw new Error(`allowed tool "${t}" may not contain commas or newlines`);
+  }
+
+  let max_budget_usd: number | undefined;
+  if (input.max_budget_usd != null && String(input.max_budget_usd) !== "") {
+    max_budget_usd = Number(input.max_budget_usd);
+    if (!Number.isFinite(max_budget_usd) || max_budget_usd <= 0 || max_budget_usd > 100)
+      throw new Error("max_budget_usd must be more than 0 and at most 100");
+  }
+
+  const prompt = typeof input.prompt === "string" ? input.prompt.trim() : "";
+  if (prompt.length > 20_000) throw new Error("prompt is longer than 20000 characters");
+
+  return {
+    name,
+    role,
+    description: oneLine("description", str(input.description), 200),
+    picks: input.picks === "review" ? "review" : "todo",
+    unassigned: !!input.unassigned,
+    model: model || undefined,
+    permission_mode,
+    allowed_tools: [...new Set(tools)],
+    timeout_min: int("timeout_min", input.timeout_min, 1, 240, 30),
+    max_budget_usd,
+    max_attempts: int("max_attempts", input.max_attempts, 1, 10, 3),
+    enabled: input.enabled !== false,
+    prompt,
+  };
+}
+
+/** The markdown file for an agent: frontmatter, then the role prompt. */
+export function serializeAgent(a: AgentInput): string {
+  const lines = [
+    `name: ${a.name}`,
+    `role: ${a.role}`,
+    a.description && `description: ${a.description}`,
+    `picks: ${a.picks}`,
+    `unassigned: ${a.unassigned}`,
+    a.model && `model: ${a.model}`,
+    `permission_mode: ${a.permission_mode}`,
+    a.allowed_tools.length > 0 && `allowed_tools: ${a.allowed_tools.join(", ")}`,
+    `timeout_min: ${a.timeout_min}`,
+    a.max_budget_usd != null && `max_budget_usd: ${a.max_budget_usd}`,
+    `max_attempts: ${a.max_attempts}`,
+    !a.enabled && "enabled: false",
+  ].filter(Boolean);
+  return `---\n${lines.join("\n")}\n---\n${a.prompt}\n`;
+}
+
+/**
+ * Creates or updates an agent file. `previous` is the name being edited, so a
+ * rename moves the file; without it the name must be new.
+ */
+export function saveAgent(dir: string, input: Partial<AgentInput>, previous?: string): AgentConfig {
+  const a = validateAgent(input);
+  const all = loadAgents(dir);
+  const clash = all.find((x) => x.name === a.name);
+  const current = previous ? all.find((x) => x.name === previous) : undefined;
+  if (previous && !current) throw new Error(`agent "${previous}" not found`);
+  if (clash && clash !== current) throw new Error(`an agent called "${a.name}" already exists`);
+
+  const file = join(dir, `${a.name}.md`);
+  if (current && current.file !== file) {
+    if (existsSync(file)) throw new Error(`${a.name}.md already exists`);
+    renameSync(current.file, file);
+  } else if (!current && existsSync(file)) {
+    throw new Error(`${a.name}.md already exists`);
+  }
+  writeFileSync(file, serializeAgent(a));
+  return { ...a, file };
+}
+
+export function deleteAgent(dir: string, name: string) {
+  const a = loadAgents(dir).find((x) => x.name === name);
+  if (!a) throw new Error(`agent "${name}" not found`);
+  unlinkSync(a.file);
 }
