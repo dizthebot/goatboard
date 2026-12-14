@@ -105,7 +105,8 @@ apply. An agent without a `model` uses Claude Code's default model, not the one 
 The run gets only part of the server's environment: `PATH`, `HOME`, the user, shell, locale, terminal and temporary
 folder variables, proxy and certificate settings, and every `ANTHROPIC_*` variable, so `claude` can sign in. Other
 variables, such as tokens and cloud credentials, are left out; list the ones an agent needs, comma-separated, in
-`BOARD_AGENT_ENV`. `CLAUDECODE` and the `CLAUDE_CODE_*` variables are never passed, so a board started from inside a
+`BOARD_AGENT_ENV`. Codex runs also get every `CODEX_*` and `OPENAI_*` variable, so `codex` can find its login, and
+their run token in `BOARD_RUN_TOKEN` (see [Codex agents](/guides/codex)). `CLAUDECODE` and the `CLAUDE_CODE_*` variables are never passed, so a board started from inside a
 Claude Code session launches clean runs.
 
 No agent may run `git config`, `git -c` or `git -C`, which could set hooks or `core.fsmonitor` in the repository's

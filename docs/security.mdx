@@ -48,8 +48,8 @@ A Claude Code run is `claude -p` with:
   as good as a full shell. Running a project's tests (`npm test`, `pytest`) also runs that project's code.
 - **Tools no agent gets.** `git config`, `git -c` and `git -C`, which could plant hooks in the repository's shared
   configuration; edits to `.claude/`, whose settings the next run would load; and reading `board.token` or `logs/`.
-- **A trimmed environment.** Agents get `PATH`, `HOME`, locale, proxy and `ANTHROPIC_*` variables, not every secret the
-  server was started with. Add more with `BOARD_AGENT_ENV`.
+- **A trimmed environment.** Agents get `PATH`, `HOME`, locale, proxy and `ANTHROPIC_*` variables (Codex runs also
+  `CODEX_*` and `OPENAI_*`), not every secret the server was started with. Add more with `BOARD_AGENT_ENV`.
 - **No other MCP servers, and none of your own setup.** Runs get only the board's MCP server (`--strict-mcp-config`).
   They skip your user settings (`--setting-sources project,local`), so plugins and hooks you enabled for yourself are
   not loaded, and they have no skills or slash commands (`--disable-slash-commands`). The settings of the repository

@@ -75,7 +75,7 @@ npm start        # builds the UI, serves it on :7777 and prints a sign-in link
 ```
 
 1. Open the link `npm start` prints (`http://localhost:7777/?token=…`) to sign the browser in; `npm run board -- url`
-   prints it again. Press <kbd>C</kbd> to create a task. Add a repository path as its working directory if the agents should work on
+   prints it again, and `open "$(npm run -s board -- url)"` opens it (`xdg-open` on Linux). Press <kbd>C</kbd> to create a task. Add a repository path as its working directory if the agents should work on
    code, and leave it unassigned so the planner picks it up.
 2. Turn on the switch at the bottom of the sidebar. The agents start working.
 3. Open the task to follow each run live. When it reaches *Done*, review the `board/task-N` branch and merge it.

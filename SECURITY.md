@@ -1,7 +1,7 @@
 # Security policy
 
-GoatBoard starts processes on your machine (`claude -p` runs in git
-worktrees), so security reports are taken seriously.
+GoatBoard starts processes on your machine (`claude -p` and `codex exec`
+runs in git worktrees), so security reports are taken seriously.
 
 ## Supported versions
 

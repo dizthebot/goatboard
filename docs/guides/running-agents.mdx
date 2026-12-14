@@ -49,7 +49,10 @@ The **Running** view lists every task an agent is on right now.
   by human", and the stop does not count as a failed attempt.
 - **Stop all**, on the runner card, pauses the runner and stops every run.
 
-Stopping sends `SIGTERM` to the `claude` or `codex` process, and `SIGKILL` 5 seconds later if it is still alive.
+Each run is started in its own process group. Stopping sends `SIGTERM` to the whole group (the `claude` or `codex`
+process and everything it started, such as test servers or shells), and `SIGKILL` 5 seconds later if it is still
+alive. When a run ends on its own, whatever is left in its group is killed too. Stopping the server stops every run
+the same way.
 
 ## Failures and retries
 
