@@ -1,0 +1,5 @@
+# Regular expressions for paths the secret scan skips, one per line, matched
+# against the repository-relative path (see .githooks/check-secrets.sh).
+check-secrets.sh
+pre-commit
+package-lock\.json$

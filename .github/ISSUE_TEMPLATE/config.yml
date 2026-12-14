@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: README
+    url: https://github.com/pedrooot/goatboard#readme
+    about: How to run the board, configure agents and use the CLI and MCP tools.

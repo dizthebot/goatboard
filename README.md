@@ -82,6 +82,18 @@ claude mcp add --transport http board "http://127.0.0.1:7777/mcp?agent=yo"
 Herramientas MCP: `whoami`, `list_tasks`, `get_task`, `claim_task`, `update_task`, `comment`, `create_task`,
 `heartbeat`, `inbox`, `list_agents`.
 
+## Desarrollo
+
+```bash
+make setup   # dependencias, trufflehog y el hook de pre-commit
+make dev     # API en :7777 + UI con recarga en caliente en :5173
+make check   # secretos, Biome, tipos, tests y build
+make help    # todos los objetivos
+```
+
+Flujo de ramas, convención de commits y qué comprueba CI: [CONTRIBUTING.md](CONTRIBUTING.md).
+Guía para agentes que tocan el código del tablero: [AGENTS.md](AGENTS.md).
+
 ## Ficheros
 
 - `src/db.ts`: SQLite (`board.db`), reglas del tablero y eventos

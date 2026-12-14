@@ -1,18 +1,18 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  type Agent,
   agentColor,
   ago,
   api,
-  duration,
-  STATUS_HINT,
-  STATUS_LABEL,
-  STATUSES,
-  type Agent,
   type BoardEvent,
+  duration,
   type InboxItem,
   type LogLine,
   type Run,
   type RunnerState,
+  STATUS_HINT,
+  STATUS_LABEL,
+  STATUSES,
   type Status,
   type Task,
   type TaskDetail,
@@ -109,24 +109,98 @@ function Avatar({ name, size = 22, ring }: { name: string; size?: number; ring?:
 }
 
 const Icon = {
-  plus: <svg viewBox="0 0 16 16" width="14" height="14"><path d="M8 3v10M3 8h10" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>,
-  close: <svg viewBox="0 0 16 16" width="14" height="14"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>,
-  search: <svg viewBox="0 0 16 16" width="14" height="14"><circle cx="7" cy="7" r="4.5" stroke="currentColor" strokeWidth="1.6" fill="none" /><path d="M10.5 10.5L14 14" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg>,
-  at: <svg viewBox="0 0 16 16" width="14" height="14"><circle cx="8" cy="8" r="2.6" stroke="currentColor" strokeWidth="1.6" fill="none" /><path d="M10.6 8v1.2a1.9 1.9 0 003.8 0V8A6.4 6.4 0 108 14.4" stroke="currentColor" strokeWidth="1.6" fill="none" strokeLinecap="round" /></svg>,
-  pulse: <svg viewBox="0 0 16 16" width="14" height="14"><path d="M1.5 8h3l2-5 3 10 2-5h3" stroke="currentColor" strokeWidth="1.6" fill="none" strokeLinecap="round" strokeLinejoin="round" /></svg>,
-  stop: <svg viewBox="0 0 16 16" width="11" height="11"><rect x="3" y="3" width="10" height="10" rx="2" fill="currentColor" /></svg>,
-  folder: <svg viewBox="0 0 16 16" width="13" height="13"><path d="M2 4.5A1.5 1.5 0 013.5 3h3l1.5 1.5h4.5A1.5 1.5 0 0114 6v5.5a1.5 1.5 0 01-1.5 1.5h-9A1.5 1.5 0 012 11.5z" stroke="currentColor" strokeWidth="1.4" fill="none" /></svg>,
-  sub: <svg viewBox="0 0 16 16" width="12" height="12"><path d="M4 2.5v6A2.5 2.5 0 006.5 11H13m0 0l-2.5-2.5M13 11l-2.5 2.5" stroke="currentColor" strokeWidth="1.5" fill="none" strokeLinecap="round" strokeLinejoin="round" /></svg>,
-  lock: <svg viewBox="0 0 16 16" width="11" height="11"><rect x="3.5" y="7" width="9" height="6.5" rx="1.5" fill="currentColor" /><path d="M5.5 7V5a2.5 2.5 0 015 0v2" stroke="currentColor" strokeWidth="1.5" fill="none" /></svg>,
-  link: <svg viewBox="0 0 16 16" width="12" height="12"><path d="M6.5 9.5l3-3M7 4.5l1-1a2.8 2.8 0 014 4l-1 1M9 11.5l-1 1a2.8 2.8 0 01-4-4l1-1" stroke="currentColor" strokeWidth="1.5" fill="none" strokeLinecap="round" /></svg>,
-  retry: <svg viewBox="0 0 16 16" width="11" height="11"><path d="M13 8a5 5 0 11-1.5-3.5M13 2.5v2.5h-2.5" stroke="currentColor" strokeWidth="1.6" fill="none" strokeLinecap="round" strokeLinejoin="round" /></svg>,
+  plus: (
+    <svg viewBox="0 0 16 16" width="14" height="14">
+      <path d="M8 3v10M3 8h10" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+    </svg>
+  ),
+  close: (
+    <svg viewBox="0 0 16 16" width="14" height="14">
+      <path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+    </svg>
+  ),
+  search: (
+    <svg viewBox="0 0 16 16" width="14" height="14">
+      <circle cx="7" cy="7" r="4.5" stroke="currentColor" strokeWidth="1.6" fill="none" />
+      <path d="M10.5 10.5L14 14" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+    </svg>
+  ),
+  at: (
+    <svg viewBox="0 0 16 16" width="14" height="14">
+      <circle cx="8" cy="8" r="2.6" stroke="currentColor" strokeWidth="1.6" fill="none" />
+      <path d="M10.6 8v1.2a1.9 1.9 0 003.8 0V8A6.4 6.4 0 108 14.4" stroke="currentColor" strokeWidth="1.6" fill="none" strokeLinecap="round" />
+    </svg>
+  ),
+  pulse: (
+    <svg viewBox="0 0 16 16" width="14" height="14">
+      <path d="M1.5 8h3l2-5 3 10 2-5h3" stroke="currentColor" strokeWidth="1.6" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  ),
+  stop: (
+    <svg viewBox="0 0 16 16" width="11" height="11">
+      <rect x="3" y="3" width="10" height="10" rx="2" fill="currentColor" />
+    </svg>
+  ),
+  folder: (
+    <svg viewBox="0 0 16 16" width="13" height="13">
+      <path
+        d="M2 4.5A1.5 1.5 0 013.5 3h3l1.5 1.5h4.5A1.5 1.5 0 0114 6v5.5a1.5 1.5 0 01-1.5 1.5h-9A1.5 1.5 0 012 11.5z"
+        stroke="currentColor"
+        strokeWidth="1.4"
+        fill="none"
+      />
+    </svg>
+  ),
+  sub: (
+    <svg viewBox="0 0 16 16" width="12" height="12">
+      <path
+        d="M4 2.5v6A2.5 2.5 0 006.5 11H13m0 0l-2.5-2.5M13 11l-2.5 2.5"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        fill="none"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  ),
+  lock: (
+    <svg viewBox="0 0 16 16" width="11" height="11">
+      <rect x="3.5" y="7" width="9" height="6.5" rx="1.5" fill="currentColor" />
+      <path d="M5.5 7V5a2.5 2.5 0 015 0v2" stroke="currentColor" strokeWidth="1.5" fill="none" />
+    </svg>
+  ),
+  link: (
+    <svg viewBox="0 0 16 16" width="12" height="12">
+      <path
+        d="M6.5 9.5l3-3M7 4.5l1-1a2.8 2.8 0 014 4l-1 1M9 11.5l-1 1a2.8 2.8 0 01-4-4l1-1"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        fill="none"
+        strokeLinecap="round"
+      />
+    </svg>
+  ),
+  retry: (
+    <svg viewBox="0 0 16 16" width="11" height="11">
+      <path
+        d="M13 8a5 5 0 11-1.5-3.5M13 2.5v2.5h-2.5"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        fill="none"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  ),
 };
 
 function Flag({ p }: { p: number }) {
   if (!p) return null;
   return (
     <span className={`flag p${Math.min(p, 3)}`} title={`Prioridad P${p}`}>
-      <svg viewBox="0 0 16 16" width="11" height="11"><path d="M3.5 14V2.5h8l-1.8 3 1.8 3h-8" fill="currentColor" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round" /></svg>
+      <svg viewBox="0 0 16 16" width="11" height="11">
+        <path d="M3.5 14V2.5h8l-1.8 3 1.8 3h-8" fill="currentColor" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round" />
+      </svg>
       P{p}
     </span>
   );
@@ -138,9 +212,22 @@ function Rich({ text, onOpen }: { text: string; onOpen?: (id: number) => void })
   return (
     <>
       {parts.map((p, i) => {
+        // biome-ignore lint/suspicious/noArrayIndexKey: fragments of one immutable string
         if (/^`.+`$/.test(p)) return <code key={i}>{p.slice(1, -1)}</code>;
-        if (/^@[\w-]+$/.test(p)) return <span key={i} className="mention" style={{ color: agentColor(p.slice(1)) }}>{p}</span>;
-        if (/^#\d+$/.test(p) && onOpen) return <a key={i} onClick={() => onOpen(Number(p.slice(1)))}>{p}</a>;
+        if (/^@[\w-]+$/.test(p))
+          return (
+            // biome-ignore lint/suspicious/noArrayIndexKey: fragments of one immutable string
+            <span key={i} className="mention" style={{ color: agentColor(p.slice(1)) }}>
+              {p}
+            </span>
+          );
+        if (/^#\d+$/.test(p) && onOpen)
+          return (
+            // biome-ignore lint/suspicious/noArrayIndexKey: fragments of one immutable string
+            <a key={i} onClick={() => onOpen(Number(p.slice(1)))}>
+              {p}
+            </a>
+          );
         return p;
       })}
     </>
@@ -313,7 +400,13 @@ function Header({
           <div className="divider" />
           <label className="field" title="Cuántos agentes pueden trabajar a la vez">
             <small>A la vez</small>
-            <input type="number" min={1} max={8} value={r.concurrency} onChange={(e) => guard(api.setRunner({ concurrency: Number(e.target.value) }))} />
+            <input
+              type="number"
+              min={1}
+              max={8}
+              value={r.concurrency}
+              onChange={(e) => guard(api.setRunner({ concurrency: Number(e.target.value) }))}
+            />
           </label>
           <div className="divider" />
           <div className={`budget ${pct >= 100 ? "over" : pct > 75 ? "warn" : ""}`} title="Gasto de hoy frente al presupuesto diario (USD)">
@@ -344,11 +437,19 @@ function Header({
       )}
 
       <div className="header-actions">
-        <button className={`ghost icon-btn ${side === "inbox" ? "active" : ""}`} onClick={() => setSide(side === "inbox" ? null : "inbox")} title="Te han mencionado">
+        <button
+          className={`ghost icon-btn ${side === "inbox" ? "active" : ""}`}
+          onClick={() => setSide(side === "inbox" ? null : "inbox")}
+          title="Te han mencionado"
+        >
           {Icon.at}
           {b.inbox.length > 0 && <span className="count">{b.inbox.length}</span>}
         </button>
-        <button className={`ghost icon-btn ${side === "activity" ? "active" : ""}`} onClick={() => setSide(side === "activity" ? null : "activity")} title="Actividad">
+        <button
+          className={`ghost icon-btn ${side === "activity" ? "active" : ""}`}
+          onClick={() => setSide(side === "activity" ? null : "activity")}
+          title="Actividad"
+        >
           {Icon.pulse}
         </button>
         <button className="primary" onClick={onNew} title="Atajo: n">
@@ -395,7 +496,13 @@ function AgentsBar({ agents, byId, running, onOpen }: { agents: Agent[]; byId: M
                 ) : a.enabled === false ? (
                   "deshabilitado"
                 ) : (
-                  <span className="muted">{a.picks === "review" ? "revisa la columna Revisión" : a.unassigned ? "planifica tareas sin asignar" : `libre · visto ${ago(a.last_seen)}`}</span>
+                  <span className="muted">
+                    {a.picks === "review"
+                      ? "revisa la columna Revisión"
+                      : a.unassigned
+                        ? "planifica tareas sin asignar"
+                        : `libre · visto ${ago(a.last_seen)}`}
+                  </span>
                 )}
               </div>
             </div>
@@ -473,7 +580,15 @@ function Board({
             </header>
             <div className="cards">
               {col.map((t) => (
-                <Card key={t.id} t={t} run={running.get(t.id)} sub={subCount.get(t.id)} parent={t.parent_id ? byId.get(t.parent_id) : undefined} byId={byId} onOpen={onOpen} />
+                <Card
+                  key={t.id}
+                  t={t}
+                  run={running.get(t.id)}
+                  sub={subCount.get(t.id)}
+                  parent={t.parent_id ? byId.get(t.parent_id) : undefined}
+                  byId={byId}
+                  onOpen={onOpen}
+                />
               ))}
               {col.length === 0 && <div className="empty">{STATUS_HINT[s]}</div>}
             </div>
@@ -605,7 +720,8 @@ function Activity({ events, onOpen, onClose }: { events: BoardEvent[]; onOpen: (
                   <b>{e.actor === "human" ? "Tú" : e.actor}</b> {(EVENT_TEXT[e.type] ?? (() => e.type))(e)}
                 </div>
                 <div className="muted small">
-                  {e.task_id != null && e.type !== "task.deleted" && <a onClick={() => onOpen(e.task_id!)}>#{e.task_id}</a>} · hace {ago(e.created_at)}
+                  {e.task_id != null && e.type !== "task.deleted" && <a onClick={() => onOpen(e.task_id!)}>#{e.task_id}</a>} · hace{" "}
+                  {ago(e.created_at)}
                 </div>
               </div>
             </li>
@@ -674,6 +790,7 @@ function TaskPanel({
   const [comment, setComment] = useState("");
   const threadEnd = useRef<HTMLDivElement>(null);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: tick is the refetch trigger for live board events
   useEffect(() => {
     api
       .task(id)
@@ -682,9 +799,13 @@ function TaskPanel({
         setMissing(false);
       })
       .catch(() => setMissing(true));
-    api.runs(id).then(setRuns).catch(() => {});
+    api
+      .runs(id)
+      .then(setRuns)
+      .catch(() => {});
   }, [id, tick]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: scroll to the end when a message arrives
   useEffect(() => threadEnd.current?.scrollIntoView({ block: "end" }), [t?.messages.length]);
 
   if (missing)
@@ -749,7 +870,12 @@ function TaskPanel({
         {editing ? (
           <div className="edit">
             <input className="title-input" value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} />
-            <textarea rows={8} value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} placeholder="Descripción" />
+            <textarea
+              rows={8}
+              value={draft.description}
+              onChange={(e) => setDraft({ ...draft, description: e.target.value })}
+              placeholder="Descripción"
+            />
             <input
               className="mono"
               value={draft.workdir}
@@ -762,7 +888,9 @@ function TaskPanel({
               </button>
               <button
                 className="primary"
-                onClick={() => save({ title: draft.title, description: draft.description, workdir: draft.workdir.trim() || null }).then(() => setDraft(null))}
+                onClick={() =>
+                  save({ title: draft.title, description: draft.description, workdir: draft.workdir.trim() || null }).then(() => setDraft(null))
+                }
               >
                 Guardar
               </button>
@@ -809,7 +937,9 @@ function TaskPanel({
           {t.claimed_by && (
             <Prop label="Cogida por">
               <Avatar name={t.claimed_by} size={18} /> {t.claimed_by}
-              <span className="muted small">hasta {t.lease_until ? new Date(t.lease_until).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "—"}</span>
+              <span className="muted small">
+                hasta {t.lease_until ? new Date(t.lease_until).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "—"}
+              </span>
             </Prop>
           )}
           <Prop label="Directorio">
@@ -903,7 +1033,9 @@ function TaskPanel({
               </div>
             ),
           )}
-          {t.messages.length === 0 && <div className="empty">Aún no hay mensajes. Lo que digan los agentes y los cambios de estado aparecerán aquí.</div>}
+          {t.messages.length === 0 && (
+            <div className="empty">Aún no hay mensajes. Lo que digan los agentes y los cambios de estado aparecerán aquí.</div>
+          )}
           <div ref={threadEnd} />
         </section>
       </div>
@@ -946,12 +1078,17 @@ function Prop({ label, children }: { label: string; children: ReactNode }) {
 const fmtTime = (ts: number) => {
   const d = new Date(ts);
   const today = new Date().toDateString() === d.toDateString();
-  return today ? d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : d.toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  return today
+    ? d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+    : d.toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 };
 
 /** "todo → in_progress (claimed by dev)" → "Por hacer → En curso (claimed by dev)" */
 const prettyStatus = (s: string) =>
-  s.replace(/\b(backlog|todo|in_progress|review|blocked|done)\b(?= →|$| \(|:)|(?<=→ )(backlog|todo|in_progress|review|blocked|done)\b/g, (m) => STATUS_LABEL[m as Status] ?? m);
+  s.replace(
+    /\b(backlog|todo|in_progress|review|blocked|done)\b(?= →|$| \(|:)|(?<=→ )(backlog|todo|in_progress|review|blocked|done)\b/g,
+    (m) => STATUS_LABEL[m as Status] ?? m,
+  );
 
 function RunView({ run, live, logTick, guard }: { run: Run; live?: LogLine[]; logTick: number; guard: Guard }) {
   const isRunning = run.status === "running";
@@ -959,12 +1096,18 @@ function RunView({ run, live, logTick, guard }: { run: Run; live?: LogLine[]; lo
   const [log, setLog] = useState<LogLine[] | null>(null);
   const box = useRef<HTMLDivElement>(null);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reload the log file when the run ends
   useEffect(() => {
-    if (open) api.runLog(run.id).then(setLog).catch(() => {});
+    if (open)
+      api
+        .runLog(run.id)
+        .then(setLog)
+        .catch(() => {});
   }, [open, run.id, run.status]);
 
   // while running, the live stream may be ahead of the file snapshot
   const lines = isRunning && live && (!log || live.length > log.length) ? live : (log ?? []);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: follow the log as new lines stream in
   useEffect(() => {
     if (open && box.current) box.current.scrollTop = box.current.scrollHeight;
   }, [open, lines.length, logTick]);
@@ -1000,6 +1143,7 @@ function RunView({ run, live, logTick, guard }: { run: Run; live?: LogLine[]; lo
         <div className="log" ref={box}>
           {lines.length === 0 && <div className="muted">{isRunning ? "Arrancando…" : "Sin salida"}</div>}
           {lines.map((l, i) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: the log only grows, lines never move
             <div key={i} className={`line ${l.kind}`}>
               {l.text}
             </div>
@@ -1056,7 +1200,14 @@ function NewTask({
             {Icon.close}
           </button>
         </div>
-        <input className="title-input" autoFocus placeholder="¿Qué hay que hacer?" value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} />
+        <input
+          className="title-input"
+          // biome-ignore lint/a11y/noAutofocus: the user just opened this dialog; focus belongs in its first field
+          autoFocus
+          placeholder="¿Qué hay que hacer?"
+          value={f.title}
+          onChange={(e) => setF({ ...f, title: e.target.value })}
+        />
         <textarea
           rows={6}
           placeholder="Descripción: contexto, criterios de aceptación, cómo verificarlo…"
@@ -1071,7 +1222,13 @@ function NewTask({
               <span className="unassigned" /> Planner decide
             </button>
             {agentNames.map((n) => (
-              <button type="button" key={n} className={`chip-btn ${who === n ? "on" : ""}`} onClick={() => setF({ ...f, assignee: n })} style={{ ["--c" as string]: agentColor(n) }}>
+              <button
+                type="button"
+                key={n}
+                className={`chip-btn ${who === n ? "on" : ""}`}
+                onClick={() => setF({ ...f, assignee: n })}
+                style={{ ["--c" as string]: agentColor(n) }}
+              >
                 <Avatar name={n} size={18} /> {n}
               </button>
             ))}
@@ -1113,7 +1270,11 @@ function NewTask({
         {open.length > 0 && (
           <label>
             <span className="label">Depende de</span>
-            <select multiple value={f.depends_on.map(String)} onChange={(e) => setF({ ...f, depends_on: [...e.target.selectedOptions].map((o) => Number(o.value)) })}>
+            <select
+              multiple
+              value={f.depends_on.map(String)}
+              onChange={(e) => setF({ ...f, depends_on: [...e.target.selectedOptions].map((o) => Number(o.value)) })}
+            >
               {open.map((t) => (
                 <option key={t.id} value={t.id}>
                   #{t.id} {t.title}

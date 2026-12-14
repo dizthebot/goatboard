@@ -1,0 +1,55 @@
+name: Bug report
+description: Report a crash, a wrong result or something that does not behave as documented.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Remove private data from every field before you submit: repository paths, task contents, API keys and agent logs that show them.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Board UI
+        - Runner (agents, worktrees, limits)
+        - MCP tools
+        - CLI
+        - API / server
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: The commit you run (`git rev-parse --short HEAD`), `node -v` and `claude --version`.
+      placeholder: "abc1234 · node v26.15.0 · claude 2.1.341"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: What you did, step by step.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: What happened instead, with the error message, the server output or the run log.
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Agent definitions involved (agents/*.md), browser, screenshots.

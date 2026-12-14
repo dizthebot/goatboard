@@ -1,5 +1,5 @@
-import { DatabaseSync } from "node:sqlite";
 import { EventEmitter } from "node:events";
+import { DatabaseSync } from "node:sqlite";
 
 export const STATUSES = ["backlog", "todo", "in_progress", "review", "blocked", "done"] as const;
 export type Status = (typeof STATUSES)[number];
@@ -256,7 +256,7 @@ export function listTasks(filter: { status?: string; assignee?: string; parent_i
     where.push("parent_id = ?");
     args.push(filter.parent_id);
   }
-  const sql = `SELECT * FROM tasks ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY priority DESC, id ASC`;
+  const sql = `SELECT * FROM tasks ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY priority DESC, id ASC`;
   return db.prepare(sql).all(...args) as unknown as Task[];
 }
 
@@ -264,9 +264,7 @@ export function getTask(id: number) {
   const task = getTaskRow(id);
   if (!task) throw new BoardError(`task ${id} not found`, 404);
   const messages = db.prepare("SELECT * FROM messages WHERE task_id = ? ORDER BY id").all(id) as unknown as Message[];
-  const depends_on = (db.prepare("SELECT depends_on FROM task_deps WHERE task_id = ?").all(id) as { depends_on: number }[]).map(
-    (r) => r.depends_on,
-  );
+  const depends_on = (db.prepare("SELECT depends_on FROM task_deps WHERE task_id = ?").all(id) as { depends_on: number }[]).map((r) => r.depends_on);
   const subtasks = listTasks({ parent_id: id });
   return { ...task, depends_on, subtasks, messages };
 }
@@ -292,9 +290,11 @@ export function updateTask(id: number, patch: TaskPatch, actor = "human", note?:
       const vals = fields.map((f) => (patch[f] ?? null) as string | number | null);
       // leaving in_progress releases the claim
       const releasing = patch.status && patch.status !== "in_progress";
-      db.prepare(
-        `UPDATE tasks SET ${sets.join(", ")}, updated_at = ?${releasing ? ", claimed_by = NULL, lease_until = NULL" : ""} WHERE id = ?`,
-      ).run(...vals, now(), id);
+      db.prepare(`UPDATE tasks SET ${sets.join(", ")}, updated_at = ?${releasing ? ", claimed_by = NULL, lease_until = NULL" : ""} WHERE id = ?`).run(
+        ...vals,
+        now(),
+        id,
+      );
     }
     if (patch.status && patch.status !== before.status) {
       const body = `${before.status} → ${patch.status}${note ? `: ${note}` : ""}`;
@@ -374,10 +374,7 @@ export function claimTask(agent: string, opts: ClaimOpts = {}): Task | null {
   const to = from === "todo" ? "in_progress" : "review";
   const unassigned = opts.unassigned ?? true;
   // reviews are picked regardless of who did the work
-  const who =
-    from === "review"
-      ? "1"
-      : `(t.assignee IN (?, ?)${unassigned ? " OR t.assignee IS NULL" : ""})`;
+  const who = from === "review" ? "1" : `(t.assignee IN (?, ?)${unassigned ? " OR t.assignee IS NULL" : ""})`;
   const whoArgs = from === "review" ? [] : [agent, opts.role ?? agent];
   const task = tx(() => {
     const leaseUntil = now() + LEASE_MS;
@@ -508,9 +505,9 @@ export function addMessage(taskId: number, author: string, body: string): Messag
 }
 
 export function nextWakeup(agent: string) {
-  return db
-    .prepare("SELECT * FROM wakeups WHERE agent = ? AND status = 'pending' ORDER BY id LIMIT 1")
-    .get(agent) as { id: number; agent: string; task_id: number; message_id: number } | undefined;
+  return db.prepare("SELECT * FROM wakeups WHERE agent = ? AND status = 'pending' ORDER BY id LIMIT 1").get(agent) as
+    | { id: number; agent: string; task_id: number; message_id: number }
+    | undefined;
 }
 
 /** Mark every pending wakeup of this agent on this task as handled (one run answers them all). */
@@ -550,9 +547,7 @@ export function listEvents(sinceId = 0, limit = 200): BoardEvent[] {
 
 export function createRun(r: { task_id: number; agent: string; kind: Run["kind"]; workdir: string; log_path: string; session_id: string }): Run {
   const run = db
-    .prepare(
-      "INSERT INTO runs (task_id, agent, kind, workdir, log_path, session_id, started_at) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING *",
-    )
+    .prepare("INSERT INTO runs (task_id, agent, kind, workdir, log_path, session_id, started_at) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING *")
     .get(r.task_id, r.agent, r.kind, r.workdir, r.log_path, r.session_id, now()) as unknown as Run;
   emit("run.started", r.agent, r.task_id, run);
   return run;
@@ -580,16 +575,24 @@ export function getRun(id: number) {
 export function listRuns(filter: { task_id?: number; status?: string } = {}) {
   const where: string[] = [];
   const args: (string | number)[] = [];
-  if (filter.task_id != null) (where.push("task_id = ?"), args.push(filter.task_id));
-  if (filter.status) (where.push("status = ?"), args.push(filter.status));
+  if (filter.task_id != null) {
+    where.push("task_id = ?");
+    args.push(filter.task_id);
+  }
+  if (filter.status) {
+    where.push("status = ?");
+    args.push(filter.status);
+  }
   return db
-    .prepare(`SELECT * FROM runs ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY id DESC LIMIT 200`)
+    .prepare(`SELECT * FROM runs ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY id DESC LIMIT 200`)
     .all(...args) as unknown as Run[];
 }
 
 /** Runs left 'running' by a previous server process. */
 export function failOrphanRuns() {
-  const rows = db.prepare("UPDATE runs SET status = 'failed', summary = 'server restarted', ended_at = ? WHERE status = 'running' RETURNING *").all(now()) as unknown as Run[];
+  const rows = db
+    .prepare("UPDATE runs SET status = 'failed', summary = 'server restarted', ended_at = ? WHERE status = 'running' RETURNING *")
+    .all(now()) as unknown as Run[];
   return rows;
 }
 

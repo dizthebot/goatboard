@@ -6,7 +6,7 @@ import * as board from "./db.ts";
 const ok = (data: unknown) => ({ content: [{ type: "text" as const, text: typeof data === "string" ? data : JSON.stringify(data, null, 2) }] });
 const fail = (e: unknown) => ({ isError: true, content: [{ type: "text" as const, text: e instanceof Error ? e.message : String(e) }] });
 const wrap =
-  <A,>(fn: (a: A) => unknown) =>
+  <A>(fn: (a: A) => unknown) =>
   async (a: A) => {
     try {
       return ok(fn(a));

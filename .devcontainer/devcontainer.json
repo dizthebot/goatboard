@@ -1,0 +1,16 @@
+{
+  "name": "agent-board",
+  "image": "mcr.microsoft.com/devcontainers/base:trixie",
+  "features": {
+    "ghcr.io/devcontainers/features/node:1": {
+      "version": "26"
+    }
+  },
+  "forwardPorts": [7777, 5173],
+  "postCreateCommand": "make install tools",
+  "customizations": {
+    "vscode": {
+      "extensions": ["biomejs.biome"]
+    }
+  }
+}

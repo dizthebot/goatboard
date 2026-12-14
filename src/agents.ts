@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, existsSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 export interface AgentConfig {
@@ -39,7 +39,10 @@ function parse(file: string): AgentConfig {
     unassigned: bool(fm.unassigned, false),
     model: fm.model || undefined,
     permission_mode: fm.permission_mode || "acceptEdits",
-    allowed_tools: (fm.allowed_tools || "").split(",").map((s) => s.trim()).filter(Boolean),
+    allowed_tools: (fm.allowed_tools || "")
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean),
     timeout_min: num(fm.timeout_min, 30)!,
     max_budget_usd: num(fm.max_budget_usd),
     max_attempts: num(fm.max_attempts, 3)!,
@@ -52,7 +55,9 @@ function parse(file: string): AgentConfig {
 export function loadAgents(dir: string): AgentConfig[] {
   if (!existsSync(dir)) return [];
   const out: AgentConfig[] = [];
-  for (const f of readdirSync(dir).filter((f) => f.endsWith(".md")).sort()) {
+  for (const f of readdirSync(dir)
+    .filter((f) => f.endsWith(".md"))
+    .sort()) {
     try {
       out.push(parse(join(dir, f)));
     } catch (e) {

@@ -26,7 +26,10 @@ function die(msg: string): never {
   process.exit(1);
 }
 
-const pad = (s: unknown, n: number) => String(s ?? "").padEnd(n).slice(0, n);
+const pad = (s: unknown, n: number) =>
+  String(s ?? "")
+    .padEnd(n)
+    .slice(0, n);
 function table(tasks: any[]) {
   if (!tasks.length) return console.log("(no tasks)");
   console.log(`${pad("ID", 5)}${pad("STATUS", 13)}${pad("P", 3)}${pad("ASSIGNEE", 12)}${pad("CLAIMED", 12)}TITLE`);
@@ -103,7 +106,7 @@ switch (cmd) {
     console.log(`#${t.id} ${t.title}`);
     console.log(`status: ${t.status}   priority: ${t.priority}   assignee: ${t.assignee ?? "-"}   claimed: ${t.claimed_by ?? "-"}`);
     if (t.parent_id) console.log(`parent: #${t.parent_id}`);
-    if (t.depends_on.length) console.log(`depends on: ${t.depends_on.map((d: number) => "#" + d).join(", ")}`);
+    if (t.depends_on.length) console.log(`depends on: ${t.depends_on.map((d: number) => `#${d}`).join(", ")}`);
     if (t.subtasks.length) console.log(`subtasks: ${t.subtasks.map((s: any) => `#${s.id}(${s.status})`).join(", ")}`);
     if (t.description) console.log(`\n${t.description}`);
     if (t.messages.length) {
@@ -148,7 +151,9 @@ switch (cmd) {
   case "agents": {
     const agents = await api("GET", "/api/agents");
     for (const a of agents)
-      console.log(`${pad(a.name, 14)}${pad(a.status, 10)}${pad(a.current_task ? "#" + a.current_task : "-", 6)}${new Date(a.last_seen).toLocaleTimeString()}`);
+      console.log(
+        `${pad(a.name, 14)}${pad(a.status, 10)}${pad(a.current_task ? `#${a.current_task}` : "-", 6)}${new Date(a.last_seen).toLocaleTimeString()}`,
+      );
     if (!agents.length) console.log("(no agents yet)");
     break;
   }

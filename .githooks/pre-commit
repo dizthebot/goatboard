@@ -1,0 +1,134 @@
+#!/usr/bin/env bash
+#
+# Pre-commit hook for agent-board. The checks run on a copy of the tree being
+# committed, not on unstaged edits or untracked files.
+#
+
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+YELLOW='\033[1;33m'
+NC='\033[0m'
+
+FAILED=0
+
+ok() { printf '%bOK%b%s\n' "$GREEN" "$NC" "${1:+ ($1)}"; }
+
+failed() {
+    printf '%bFAILED%b\n\n%s\n\n' "$RED" "$NC" "$1"
+    FAILED=1
+}
+
+HOOK_DIR=$(cd "$(dirname "$0")" && pwd) || exit 1
+REPO_ROOT=$(git rev-parse --show-toplevel) || exit 1
+GIT_DIR_ABS=$(git rev-parse --absolute-git-dir) || exit 1
+SNAPSHOT="$GIT_DIR_ABS/agent-board-pre-commit"
+SNAPSHOT_INDEX="$SNAPSHOT.index"
+
+cleanup() { rm -rf "$SNAPSHOT" "$SNAPSHOT_INDEX"; }
+trap cleanup EXIT
+cleanup
+
+# write-tree leaves out intent-to-add paths (git add -N), which the index
+# holds as empty files.
+TREE=$(git write-tree) || exit 1
+GIT_INDEX_FILE="$SNAPSHOT_INDEX" git read-tree "$TREE" || exit 1
+GIT_INDEX_FILE="$SNAPSHOT_INDEX" git checkout-index --all --prefix="$SNAPSHOT/" || exit 1
+
+if git rev-parse --verify -q HEAD >/dev/null; then
+    BASE=HEAD
+else
+    BASE=$(git hash-object -t tree /dev/null)
+fi
+
+staged=()
+code_files=()
+while IFS= read -r -d '' file; do
+    staged+=("$file")
+    [[ $file =~ \.(ts|tsx|css|json)$ ]] && code_files+=("$file")
+done < <(git diff --name-only -z --diff-filter=ACMRT "$BASE" "$TREE")
+
+# The snapshot has no dependencies of its own: borrow the working tree's.
+for dir in node_modules web/node_modules; do
+    if [ -d "$REPO_ROOT/$dir" ] && [ -d "$SNAPSHOT/$(dirname "$dir")" ]; then
+        ln -s "$REPO_ROOT/$dir" "$SNAPSHOT/$dir"
+    fi
+done
+
+cd "$SNAPSHOT" || exit 1
+
+echo "Running pre-commit checks..."
+echo ""
+
+#######################################
+# 1. SECRET DETECTION (trufflehog)
+#######################################
+
+# The staged script, so it agrees with the staged .trufflehog-ignore.
+SECRETS_CHECK=./.githooks/check-secrets.sh
+[ -x "$SECRETS_CHECK" ] || SECRETS_CHECK="$HOOK_DIR/check-secrets.sh"
+
+if [ "${#staged[@]}" -gt 0 ]; then
+    "$SECRETS_CHECK" "${staged[@]}" || FAILED=1
+else
+    printf 'Checking for secrets (trufflehog)... '
+    ok "no staged files"
+fi
+
+if [ ! -d node_modules ]; then
+    printf '%bSkipping the remaining checks: run make install first.%b\n' "$YELLOW" "$NC"
+    exit "$FAILED"
+fi
+
+#######################################
+# 2. LINT AND FORMAT (Biome)
+#######################################
+
+printf 'Running Biome... '
+
+if [ "${#code_files[@]}" -eq 0 ]; then
+    ok "no code files"
+elif LINT_OUTPUT=$(npx --no-install biome check --colors=off --no-errors-on-unmatched --files-ignore-unknown=true "${code_files[@]}" 2>&1); then
+    ok
+else
+    failed "$(printf '%s\n\nRun: make fmt' "$(printf '%s\n' "$LINT_OUTPUT" | head -40)")"
+fi
+
+#######################################
+# 3. TYPE CHECK
+#######################################
+
+printf 'Type-checking... '
+
+if [ "${#code_files[@]}" -eq 0 ]; then
+    ok "no code files"
+elif TSC_OUTPUT=$(npm run --silent typecheck 2>&1); then
+    ok
+else
+    failed "$(printf '%s\n' "$TSC_OUTPUT" | head -40)"
+fi
+
+#######################################
+# 4. TESTS
+#######################################
+
+printf 'Running tests... '
+
+if [ "${#code_files[@]}" -eq 0 ]; then
+    ok "no code files"
+elif TEST_OUTPUT=$(npm test --silent 2>&1); then
+    ok
+else
+    failed "$(printf '%s\n' "$TEST_OUTPUT" | grep -E '✖|Error|expected|actual' | head -40)"
+fi
+
+#######################################
+# SUMMARY
+#######################################
+
+echo ""
+if [ "$FAILED" -eq 1 ]; then
+    printf '%bPre-commit checks failed!%b\n\n' "$RED" "$NC"
+    echo "To skip (not recommended): git commit --no-verify"
+    exit 1
+fi
+printf '%bAll checks passed!%b\n' "$GREEN" "$NC"

@@ -1,9 +1,9 @@
-import { spawn, execFileSync, type ChildProcess } from "node:child_process";
+import { type ChildProcess, execFileSync, spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { createWriteStream, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
-import { randomUUID } from "node:crypto";
+import { type AgentConfig, loadAgents } from "./agents.ts";
 import * as board from "./db.ts";
-import { loadAgents, type AgentConfig } from "./agents.ts";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const AGENTS_DIR = join(ROOT, "agents");
@@ -64,7 +64,7 @@ export function parseLine(line: string): LogLine | null {
       if (c.type === "text" && c.text.trim()) parts.push(c.text.trim());
       if (c.type === "tool_use") {
         const input = JSON.stringify(c.input);
-        return { kind: "tool", text: `${c.name.replace(/^mcp__board__/, "board.")} ${input.length > 300 ? input.slice(0, 300) + "…" : input}` };
+        return { kind: "tool", text: `${c.name.replace(/^mcp__board__/, "board.")} ${input.length > 300 ? `${input.slice(0, 300)}…` : input}` };
       }
     }
     return parts.length ? { kind: "text", text: parts.join("\n") } : null;
@@ -146,7 +146,7 @@ function describe(taskId: number) {
   const t = board.getTask(taskId);
   const lines = [`Task #${t.id}: ${t.title}`, `status: ${t.status} · assignee: ${t.assignee ?? "-"} · priority: ${t.priority}`];
   if (t.parent_id) lines.push(`parent: #${t.parent_id} ${(board.getTask(t.parent_id) as board.Task).title}`);
-  if (t.depends_on.length) lines.push(`depends on: ${t.depends_on.map((d) => "#" + d).join(", ")}`);
+  if (t.depends_on.length) lines.push(`depends on: ${t.depends_on.map((d) => `#${d}`).join(", ")}`);
   if (t.subtasks.length) lines.push(`subtasks: ${t.subtasks.map((s) => `#${s.id} [${s.status}] ${s.title}`).join("; ")}`);
   lines.push("", t.description || "(no description)");
   const th = thread(taskId);
@@ -245,8 +245,7 @@ function launch(agent: AgentConfig, taskId: number, kind: board.Run["kind"], wak
   proc.stdout!.on("data", (chunk: Buffer) => {
     out.write(chunk);
     buf += chunk.toString();
-    let i: number;
-    while ((i = buf.indexOf("\n")) >= 0) {
+    for (let i = buf.indexOf("\n"); i >= 0; i = buf.indexOf("\n")) {
       const line = buf.slice(0, i);
       buf = buf.slice(i + 1);
       try {
@@ -262,7 +261,7 @@ function launch(agent: AgentConfig, taskId: number, kind: board.Run["kind"], wak
   });
   proc.stderr!.on("data", (chunk: Buffer) => {
     const text = chunk.toString();
-    out.write(JSON.stringify({ type: "stderr", text }) + "\n");
+    out.write(`${JSON.stringify({ type: "stderr", text })}\n`);
     board.emitLive("run.output", { run_id: run.id, task_id: taskId, kind: "stderr", text });
   });
 
@@ -285,7 +284,7 @@ function launch(agent: AgentConfig, taskId: number, kind: board.Run["kind"], wak
   const finish = (code: number | null, err?: Error) => {
     if (!live.has(run.id)) return;
     live.delete(run.id);
-    l.timers.forEach((t) => clearTimeout(t));
+    for (const t of l.timers) clearTimeout(t);
     out.end();
     const status: board.Run["status"] = l.endReason ?? (code === 0 ? "done" : "failed");
     try {
@@ -393,5 +392,7 @@ export function startRunner(p: number) {
   };
   process.on("SIGINT", stop);
   process.on("SIGTERM", stop);
-  console.log(`[runner] ${agents.length} agents: ${agents.map((a) => a.name).join(", ") || "(none)"} · ${getSettings().enabled ? "ENABLED" : "paused (enable it from the UI)"}`);
+  console.log(
+    `[runner] ${agents.length} agents: ${agents.map((a) => a.name).join(", ") || "(none)"} · ${getSettings().enabled ? "ENABLED" : "paused (enable it from the UI)"}`,
+  );
 }
