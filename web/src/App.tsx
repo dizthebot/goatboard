@@ -26,7 +26,7 @@ function useBoard() {
   const [events, setEvents] = useState<BoardEvent[]>([]);
   const [inbox, setInbox] = useState<InboxItem[]>([]);
   const [connected, setConnected] = useState(false);
-  const [tick, setTick] = useState(0); // bumps on every board event, so open panels refetch
+  const [tick, setTick] = useState(0); // bumps on every board event, so the open task refetches
   const liveLogs = useRef(new Map<number, LogLine[]>());
   const [logTick, setLogTick] = useState(0);
 
@@ -92,134 +92,188 @@ function useBoard() {
   return { tasks, agents, runner, events, inbox, connected, tick, liveLogs: liveLogs.current, logTick, refresh };
 }
 
-// ---------------------------------------------------------------- small pieces
+type Guard = (p: Promise<unknown>) => Promise<unknown>;
+type B = ReturnType<typeof useBoard>;
+type View = { kind: "all" } | { kind: "needs" } | { kind: "running" } | { kind: "activity" } | { kind: "agent"; name: string };
 
-function Avatar({ name, size = 22, ring }: { name: string; size?: number; ring?: boolean }) {
-  const c = agentColor(name);
+/** Groups in the order you want to look at them: what moves first, what's finished last. */
+const GROUPS: Status[] = ["in_progress", "blocked", "review", "todo", "backlog", "done"];
+
+// ---------------------------------------------------------------- icons
+
+const svg = (size: number, children: ReactNode) => (
+  <svg viewBox="0 0 16 16" width={size} height={size} aria-hidden="true">
+    {children}
+  </svg>
+);
+const stroke = { stroke: "currentColor", strokeWidth: 1.5, fill: "none", strokeLinecap: "round", strokeLinejoin: "round" } as const;
+
+const Icon = {
+  plus: svg(14, <path d="M8 3.5v9M3.5 8h9" {...stroke} strokeWidth={1.7} />),
+  close: svg(14, <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" {...stroke} strokeWidth={1.7} />),
+  search: svg(
+    14,
+    <>
+      <circle cx="7" cy="7" r="4.25" {...stroke} />
+      <path d="M10.2 10.2L13.5 13.5" {...stroke} />
+    </>,
+  ),
+  list: svg(15, <path d="M5.5 4h8M5.5 8h8M5.5 12h8M2.5 4h.01M2.5 8h.01M2.5 12h.01" {...stroke} strokeWidth={1.6} />),
+  at: svg(
+    15,
+    <>
+      <circle cx="8" cy="8" r="2.5" {...stroke} />
+      <path d="M10.5 8v1a2 2 0 004 0V8a6.5 6.5 0 10-2.6 5.2" {...stroke} />
+    </>,
+  ),
+  bolt: svg(15, <path d="M9 1.8L3.5 9h4l-.5 5.2L12.5 7h-4z" {...stroke} />),
+  pulse: svg(15, <path d="M1.5 8h3l2-5 3 10 2-5h3" {...stroke} />),
+  stop: svg(10, <rect x="3" y="3" width="10" height="10" rx="2.2" fill="currentColor" />),
+  folder: svg(
+    13,
+    <path
+      d="M2 4.5A1.5 1.5 0 013.5 3h3l1.5 1.5h4.5A1.5 1.5 0 0114 6v5.5a1.5 1.5 0 01-1.5 1.5h-9A1.5 1.5 0 012 11.5z"
+      {...stroke}
+      strokeWidth={1.4}
+    />,
+  ),
+  sub: svg(12, <path d="M4 2.5v6A2.5 2.5 0 006.5 11H13m0 0l-2.5-2.5M13 11l-2.5 2.5" {...stroke} />),
+  link: svg(12, <path d="M6.5 9.5l3-3M7 4.5l1-1a2.8 2.8 0 014 4l-1 1M9 11.5l-1 1a2.8 2.8 0 01-4-4l1-1" {...stroke} />),
+  retry: svg(11, <path d="M13 8a5 5 0 11-1.5-3.5M13 2.5v2.5h-2.5" {...stroke} strokeWidth={1.6} />),
+  lock: svg(
+    11,
+    <>
+      <rect x="3.5" y="7" width="9" height="6.5" rx="1.5" fill="currentColor" />
+      <path d="M5.5 7V5a2.5 2.5 0 015 0v2" {...stroke} />
+    </>,
+  ),
+  edit: svg(14, <path d="M10.5 2.8l2.7 2.7L6 12.7l-3.4.7.7-3.4z" {...stroke} />),
+  trash: svg(14, <path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.2a1 1 0 001 .8h3.8a1 1 0 001-.8l.6-8.2" {...stroke} />),
+  chevron: svg(12, <path d="M5 6.5l3 3 3-3" {...stroke} strokeWidth={1.6} />),
+  sun: svg(
+    14,
+    <>
+      <circle cx="8" cy="8" r="2.8" {...stroke} />
+      <path d="M8 1.5v1.3M8 13.2v1.3M1.5 8h1.3M13.2 8h1.3M3.4 3.4l.9.9M11.7 11.7l.9.9M3.4 12.6l.9-.9M11.7 4.3l.9-.9" {...stroke} />
+    </>,
+  ),
+  moon: svg(14, <path d="M13.5 9.5A5.5 5.5 0 016.5 2.5a5.5 5.5 0 107 7z" {...stroke} />),
+  monitor: svg(
+    14,
+    <>
+      <rect x="2" y="3" width="12" height="8" rx="1.5" {...stroke} />
+      <path d="M6 14h4M8 11v3" {...stroke} />
+    </>,
+  ),
+  globe: svg(
+    14,
+    <>
+      <circle cx="8" cy="8" r="6" {...stroke} />
+      <path d="M2 8h12M8 2c1.8 1.7 2.6 3.7 2.6 6S9.8 12.3 8 14C6.2 12.3 5.4 10.3 5.4 8S6.2 3.7 8 2z" {...stroke} />
+    </>,
+  ),
+  enter: svg(12, <path d="M13 3.5v4a2 2 0 01-2 2H3.5m0 0L6 7M3.5 9.5L6 12" {...stroke} />),
+};
+
+function StatusIcon({ s, size = 14 }: { s: Status; size?: number }) {
+  const c = `var(--s-${s})`;
+  const r = 6;
+  const C = 2 * Math.PI * 3;
   return (
-    <span className={`avatar ${ring ? "ring" : ""}`} title={name} style={{ width: size, height: size, fontSize: size * 0.46, ["--c" as string]: c }}>
-      {name === "human" ? "✦" : name.slice(0, 2)}
+    <svg className={`status-icon ${s}`} viewBox="0 0 16 16" width={size} height={size} aria-hidden="true" style={{ color: c }}>
+      {s === "backlog" && <circle cx="8" cy="8" r={r} fill="none" stroke="currentColor" strokeWidth="1.6" strokeDasharray="2.2 2.1" />}
+      {s !== "backlog" && s !== "done" && s !== "blocked" && <circle cx="8" cy="8" r={r} fill="none" stroke="currentColor" strokeWidth="1.6" />}
+      {(s === "in_progress" || s === "review") && (
+        <circle
+          cx="8"
+          cy="8"
+          r="3"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="6"
+          strokeDasharray={`${s === "in_progress" ? C * 0.5 : C * 0.75} ${C}`}
+          transform="rotate(-90 8 8)"
+        />
+      )}
+      {s === "blocked" && (
+        <>
+          <circle cx="8" cy="8" r="7" fill="currentColor" />
+          <path d="M8 4.6v4.2" stroke="var(--on-status)" strokeWidth="1.8" strokeLinecap="round" />
+          <circle cx="8" cy="11.2" r="1" fill="var(--on-status)" />
+        </>
+      )}
+      {s === "done" && (
+        <>
+          <circle cx="8" cy="8" r="7" fill="currentColor" />
+          <path d="M5 8.2l2 2 4-4.2" stroke="var(--on-status)" strokeWidth="1.8" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+        </>
+      )}
+    </svg>
+  );
+}
+
+function PriorityIcon({ p }: { p: number }) {
+  if (p >= 3)
+    return (
+      <svg className="prio urgent" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+        <rect x="1.5" y="1.5" width="13" height="13" rx="3.5" fill="currentColor" />
+        <path d="M8 4.5v4.3" stroke="var(--on-status)" strokeWidth="1.8" strokeLinecap="round" />
+        <circle cx="8" cy="11.3" r="1" fill="var(--on-status)" />
+      </svg>
+    );
+  return (
+    <svg className={`prio ${p ? "" : "none"}`} viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+      {p === 0 ? (
+        <path d="M3 8h2M7 8h2M11 8h2" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+      ) : (
+        [0, 1, 2].map((i) => (
+          <rect key={i} x={2.5 + i * 4} y={10 - i * 3.5} width="3" height={4 + i * 3.5} rx="1" fill="currentColor" opacity={i < p ? 1 : 0.25} />
+        ))
+      )}
+    </svg>
+  );
+}
+
+function Avatar({ name, size = 20, live }: { name: string; size?: number; live?: boolean }) {
+  return (
+    <span
+      className={`avatar ${live ? "live" : ""}`}
+      title={name}
+      style={{ width: size, height: size, fontSize: Math.max(9, size * 0.5), ["--c" as string]: agentColor(name) }}
+    >
+      {name === "human" ? "✦" : name.slice(0, 1).toUpperCase()}
     </span>
   );
 }
 
-const Icon = {
-  plus: (
-    <svg viewBox="0 0 16 16" width="14" height="14">
-      <path d="M8 3v10M3 8h10" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-    </svg>
-  ),
-  close: (
-    <svg viewBox="0 0 16 16" width="14" height="14">
-      <path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-    </svg>
-  ),
-  search: (
-    <svg viewBox="0 0 16 16" width="14" height="14">
-      <circle cx="7" cy="7" r="4.5" stroke="currentColor" strokeWidth="1.6" fill="none" />
-      <path d="M10.5 10.5L14 14" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-    </svg>
-  ),
-  at: (
-    <svg viewBox="0 0 16 16" width="14" height="14">
-      <circle cx="8" cy="8" r="2.6" stroke="currentColor" strokeWidth="1.6" fill="none" />
-      <path d="M10.6 8v1.2a1.9 1.9 0 003.8 0V8A6.4 6.4 0 108 14.4" stroke="currentColor" strokeWidth="1.6" fill="none" strokeLinecap="round" />
-    </svg>
-  ),
-  pulse: (
-    <svg viewBox="0 0 16 16" width="14" height="14">
-      <path d="M1.5 8h3l2-5 3 10 2-5h3" stroke="currentColor" strokeWidth="1.6" fill="none" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  ),
-  stop: (
-    <svg viewBox="0 0 16 16" width="11" height="11">
-      <rect x="3" y="3" width="10" height="10" rx="2" fill="currentColor" />
-    </svg>
-  ),
-  folder: (
-    <svg viewBox="0 0 16 16" width="13" height="13">
-      <path
-        d="M2 4.5A1.5 1.5 0 013.5 3h3l1.5 1.5h4.5A1.5 1.5 0 0114 6v5.5a1.5 1.5 0 01-1.5 1.5h-9A1.5 1.5 0 012 11.5z"
-        stroke="currentColor"
-        strokeWidth="1.4"
-        fill="none"
-      />
-    </svg>
-  ),
-  sub: (
-    <svg viewBox="0 0 16 16" width="12" height="12">
-      <path
-        d="M4 2.5v6A2.5 2.5 0 006.5 11H13m0 0l-2.5-2.5M13 11l-2.5 2.5"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        fill="none"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  ),
-  lock: (
-    <svg viewBox="0 0 16 16" width="11" height="11">
-      <rect x="3.5" y="7" width="9" height="6.5" rx="1.5" fill="currentColor" />
-      <path d="M5.5 7V5a2.5 2.5 0 015 0v2" stroke="currentColor" strokeWidth="1.5" fill="none" />
-    </svg>
-  ),
-  link: (
-    <svg viewBox="0 0 16 16" width="12" height="12">
-      <path
-        d="M6.5 9.5l3-3M7 4.5l1-1a2.8 2.8 0 014 4l-1 1M9 11.5l-1 1a2.8 2.8 0 01-4-4l1-1"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        fill="none"
-        strokeLinecap="round"
-      />
-    </svg>
-  ),
-  retry: (
-    <svg viewBox="0 0 16 16" width="11" height="11">
-      <path
-        d="M13 8a5 5 0 11-1.5-3.5M13 2.5v2.5h-2.5"
-        stroke="currentColor"
-        strokeWidth="1.6"
-        fill="none"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  ),
-  sun: (
-    <svg viewBox="0 0 16 16" width="14" height="14">
-      <circle cx="8" cy="8" r="3" stroke="currentColor" strokeWidth="1.5" fill="none" />
-      <path
-        d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1 1M11.6 11.6l1 1M3.4 12.6l1-1M11.6 4.4l1-1"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-      />
-    </svg>
-  ),
-  moon: (
-    <svg viewBox="0 0 16 16" width="14" height="14">
-      <path d="M13.5 9.5A5.5 5.5 0 016.5 2.5a5.5 5.5 0 107 7z" stroke="currentColor" strokeWidth="1.5" fill="none" strokeLinejoin="round" />
-    </svg>
-  ),
-  monitor: (
-    <svg viewBox="0 0 16 16" width="14" height="14">
-      <rect x="2" y="3" width="12" height="8" rx="1.5" stroke="currentColor" strokeWidth="1.5" fill="none" />
-      <path d="M6 14h4M8 11v3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-    </svg>
-  ),
-};
-
-function Flag({ p }: { p: number }) {
-  const { t: L } = usePrefs();
-  if (!p) return null;
+/** The GoatBoard mark: a goat in profile knocked out of a round seal. Follows the theme's text colour. */
+function Goat({ size = 22 }: { size?: number }) {
   return (
-    <span className={`flag p${Math.min(p, 3)}`} title={L.priorityN(p)}>
-      <svg viewBox="0 0 16 16" width="11" height="11">
-        <path d="M3.5 14V2.5h8l-1.8 3 1.8 3h-8" fill="currentColor" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round" />
-      </svg>
-      P{p}
+    <svg className="goat" viewBox="0 0 24 24" width={size} height={size} aria-hidden="true">
+      <circle cx="12" cy="12" r="12" fill="currentColor" />
+      <g transform="translate(2.4 1.6) scale(.8)" fill="var(--sidebar)">
+        <path d="M10.2 9.2C9.6 6.6 8.2 4.8 6 4.4c-.6-.1-.9.5-.4.8 1.8 1 2.6 2.6 2.9 4.6z" />
+        <path d="M9.6 11c-1.6-.4-3.8 0-5 1.2-.3.3-.1.7.3.7 1.7.2 3.5-.1 4.9-.7z" />
+        <path
+          fillRule="evenodd"
+          d="M6.5 21c-.3-4 .1-8.4 1.9-10.8C9.8 8.4 12.2 7.6 14 8.3c1.8.7 3.8 2.3 5.2 3.9.8.9.6 2.4-.8 2.7-1.4.3-3 .1-4.1.7-.9.5-1.1 2-.9 5.4zm7.1-10.6a.8.8 0 1 0 0 1.6.8.8 0 0 0 0-1.6z"
+        />
+        <path d="M15.3 15c-.3 1.4 0 2.8.9 3.8.3.4.8.2.8-.2 0-1.2.2-2.5.7-3.7z" />
+      </g>
+    </svg>
+  );
+}
+
+function Kbd({ children }: { children: ReactNode }) {
+  return <kbd>{children}</kbd>;
+}
+
+function Typing() {
+  return (
+    <span className="typing" aria-hidden="true">
+      <i />
+      <i />
+      <i />
     </span>
   );
 }
@@ -235,14 +289,14 @@ function Rich({ text, onOpen }: { text: string; onOpen?: (id: number) => void })
         if (/^@[\w-]+$/.test(p))
           return (
             // biome-ignore lint/suspicious/noArrayIndexKey: fragments of one immutable string
-            <span key={i} className="mention agent-text" style={{ ["--c" as string]: agentColor(p.slice(1)) }}>
+            <span key={i} className="mention" style={{ ["--c" as string]: agentColor(p.slice(1)) }}>
               {p}
             </span>
           );
         if (/^#\d+$/.test(p) && onOpen)
           return (
             // biome-ignore lint/suspicious/noArrayIndexKey: fragments of one immutable string
-            <a key={i} onClick={() => onOpen(Number(p.slice(1)))}>
+            <a key={i} className="ref" onClick={() => onOpen(Number(p.slice(1)))}>
               {p}
             </a>
           );
@@ -257,14 +311,113 @@ const useWho = () => {
   return (name: string) => (name === "human" ? L.you : name);
 };
 
+// ---------------------------------------------------------------- menus
+
+interface MenuItem {
+  key: string;
+  label: ReactNode;
+  icon?: ReactNode;
+  active?: boolean;
+  hint?: string;
+  onSelect: () => void;
+}
+
+/** A button that opens a small floating list. Closes on outside click, Escape or a pick. */
+function Menu({
+  trigger,
+  items,
+  className = "",
+  align = "left",
+}: {
+  trigger: ReactNode;
+  items: MenuItem[];
+  className?: string;
+  align?: "left" | "right";
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && (e.stopPropagation(), setOpen(false));
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey, true);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey, true);
+    };
+  }, [open]);
+  return (
+    <div className={`menu-wrap ${className}`} ref={ref}>
+      <button
+        type="button"
+        className={`menu-trigger ${open ? "open" : ""}`}
+        onClick={(e) => {
+          e.stopPropagation();
+          setOpen(!open);
+        }}
+      >
+        {trigger}
+      </button>
+      {open && (
+        <div className={`menu ${align}`}>
+          {items.map((it) => (
+            <button
+              type="button"
+              key={it.key}
+              className={`menu-item ${it.active ? "active" : ""}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                setOpen(false);
+                it.onSelect();
+              }}
+            >
+              {it.icon && <span className="menu-icon">{it.icon}</span>}
+              <span className="menu-label">{it.label}</span>
+              {it.hint && <span className="menu-hint">{it.hint}</span>}
+              {it.active && <span className="menu-check">✓</span>}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function StatusMenu({ t, guard, withLabel }: { t: Task; guard: Guard; withLabel?: boolean }) {
+  const { t: L } = usePrefs();
+  return (
+    <Menu
+      className="status-menu"
+      trigger={
+        <>
+          <StatusIcon s={t.status} />
+          {withLabel && <span>{L.status[t.status]}</span>}
+        </>
+      }
+      items={STATUSES.map((s, i) => ({
+        key: s,
+        label: L.status[s],
+        icon: <StatusIcon s={s} />,
+        active: s === t.status,
+        hint: String(i + 1),
+        onSelect: () => s !== t.status && guard(api.updateTask(t.id, { status: s })),
+      }))}
+    />
+  );
+}
+
 // ---------------------------------------------------------------- app
 
 export default function App() {
   const b = useBoard();
+  const { t: L } = usePrefs();
   const [openId, setOpenId] = useState<number | null>(() => Number(new URLSearchParams(location.search).get("task")) || null);
+  const [view, setView] = useState<View>({ kind: "all" });
   const [creating, setCreating] = useState<Partial<Task> | null>(null);
-  const [side, setSide] = useState<"activity" | "inbox" | null>(null);
+  const [palette, setPalette] = useState(false);
   const [filter, setFilter] = useState("");
+  const [hideDone, setHideDone] = useState(() => localStorage.getItem("hideDone") === "1");
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -273,23 +426,6 @@ export default function App() {
     else url.searchParams.delete("task");
     history.replaceState(null, "", url);
   }, [openId]);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement).closest("input,textarea,select")) return;
-      if (e.key === "n") {
-        e.preventDefault();
-        setCreating({});
-      }
-      if (e.key === "/") {
-        e.preventDefault();
-        document.querySelector<HTMLInputElement>(".search input")?.focus();
-      }
-      if (e.key === "Escape") setOpenId(null);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
 
   const guard = useCallback(
     (p: Promise<unknown>) =>
@@ -301,33 +437,156 @@ export default function App() {
   );
 
   const running = useMemo(() => new Map((b.runner?.running ?? []).map((r) => [r.task_id, r])), [b.runner]);
-  const shown = useMemo(() => {
+  const byId = useMemo(() => new Map(b.tasks.map((t) => [t.id, t])), [b.tasks]);
+  const needsYou = useMemo(() => new Set(b.inbox.map((m) => m.task_id)), [b.inbox]);
+  const agentNames = b.agents.filter((a) => a.configured && a.enabled !== false).map((a) => a.name);
+
+  const visible = useMemo(() => {
     const q = filter.trim().toLowerCase();
-    if (!q) return b.tasks;
-    return b.tasks.filter(
-      (t) =>
+    return b.tasks.filter((t) => {
+      if (view.kind === "running" && !running.has(t.id) && !t.claimed_by) return false;
+      if (view.kind === "needs" && !needsYou.has(t.id)) return false;
+      if (view.kind === "agent" && t.assignee !== view.name && t.claimed_by !== view.name && running.get(t.id)?.agent !== view.name) return false;
+      if (hideDone && t.status === "done" && view.kind !== "needs") return false;
+      if (!q) return true;
+      return (
         t.title.toLowerCase().includes(q) ||
         `#${t.id}` === q ||
         (t.assignee ?? "").toLowerCase().includes(q) ||
-        (t.claimed_by ?? "").toLowerCase().includes(q),
-    );
-  }, [b.tasks, filter]);
-  const byId = useMemo(() => new Map(b.tasks.map((t) => [t.id, t])), [b.tasks]);
-  const agentNames = b.agents.filter((a) => a.configured && a.enabled !== false).map((a) => a.name);
+        (t.claimed_by ?? "").toLowerCase().includes(q)
+      );
+    });
+  }, [b.tasks, filter, view, running, needsYou, hideDone]);
+
+  /** Work the runner would start if it were on: open tasks for an agent, reviews, and unanswered mentions. */
+  const waiting = useMemo(() => b.tasks.filter((t) => (t.status === "todo" || t.status === "review") && !t.claimed_by).length, [b.tasks]);
+
+  /** The rows in display order, for j/k. */
+  const ordered = useMemo(() => GROUPS.flatMap((s) => visible.filter((t) => t.status === s)), [visible]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setPalette((p) => !p);
+        return;
+      }
+      if ((e.target as HTMLElement).closest("input,textarea,select,[contenteditable]") || palette || creating) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const move = (d: number) => {
+        if (!ordered.length) return;
+        const i = ordered.findIndex((t) => t.id === openId);
+        const next = ordered[Math.max(0, Math.min(ordered.length - 1, i < 0 ? 0 : i + d))];
+        setOpenId(next.id);
+        if (view.kind === "activity") setView({ kind: "all" });
+      };
+      if (e.key === "j" || e.key === "ArrowDown") e.preventDefault(), move(1);
+      else if (e.key === "k" || e.key === "ArrowUp") e.preventDefault(), move(-1);
+      else if (e.key === "c" || e.key === "n") e.preventDefault(), setCreating({});
+      else if (e.key === "/") e.preventDefault(), document.querySelector<HTMLInputElement>(".filter input")?.focus();
+      else if (e.key === "Escape") setOpenId(null);
+      else if (openId && /^[1-6]$/.test(e.key)) {
+        const s = STATUSES[Number(e.key) - 1];
+        if (byId.get(openId)?.status !== s) guard(api.updateTask(openId, { status: s }));
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [ordered, openId, palette, creating, view, byId, guard]);
+
+  // keep the selected row in view while moving with the keyboard
+  useEffect(() => {
+    if (openId) document.querySelector(`[data-row="${openId}"]`)?.scrollIntoView({ block: "nearest" });
+  }, [openId]);
+
+  const title =
+    view.kind === "all"
+      ? L.allTasks
+      : view.kind === "needs"
+        ? L.needsYou
+        : view.kind === "running"
+          ? L.runningView
+          : view.kind === "activity"
+            ? L.activity
+            : view.name;
 
   return (
-    <div className="app">
-      <Header b={b} onNew={() => setCreating({})} side={side} setSide={setSide} filter={filter} setFilter={setFilter} guard={guard} />
-      <AgentsBar agents={b.agents} byId={byId} running={b.runner?.running ?? []} onOpen={setOpenId} />
-      <div className="main">
-        <Board tasks={shown} byId={byId} running={running} onOpen={setOpenId} onNew={(status) => setCreating({ status })} guard={guard} />
-        {side === "activity" && <Activity events={b.events} onOpen={setOpenId} onClose={() => setSide(null)} />}
-        {side === "inbox" && <Inbox items={b.inbox} onOpen={setOpenId} onClose={() => setSide(null)} />}
-      </div>
-      {openId != null && (
-        <>
-          <div className="scrim" onClick={() => setOpenId(null)} />
-          <TaskPanel
+    <div className={`app ${openId != null ? "has-detail" : ""}`}>
+      <Sidebar b={b} view={view} setView={setView} onPalette={() => setPalette(true)} guard={guard} />
+
+      <main className="list-pane">
+        <div className="topbar">
+          <h1>
+            {view.kind === "agent" && <Avatar name={view.name} size={20} />}
+            {title}
+          </h1>
+          {view.kind !== "activity" && <span className="count">{visible.length}</span>}
+          <span className="grow" />
+          {view.kind !== "activity" && (
+            <>
+              <label className="filter">
+                {Icon.search}
+                <input placeholder={L.filter} value={filter} onChange={(e) => setFilter(e.target.value)} />
+                {filter ? (
+                  <button type="button" className="icon-btn tiny" onClick={() => setFilter("")} aria-label={L.close}>
+                    {Icon.close}
+                  </button>
+                ) : (
+                  <Kbd>/</Kbd>
+                )}
+              </label>
+              <button
+                type="button"
+                className={`chip ${hideDone ? "on" : ""}`}
+                onClick={() => {
+                  localStorage.setItem("hideDone", hideDone ? "0" : "1");
+                  setHideDone(!hideDone);
+                }}
+              >
+                {hideDone ? L.showDone : L.hideDone}
+              </button>
+            </>
+          )}
+          <button type="button" className="btn primary" onClick={() => setCreating({})} title={L.shortcut("C")}>
+            {Icon.plus}
+            {L.newTask}
+            <Kbd>C</Kbd>
+          </button>
+        </div>
+
+        {b.runner && !b.runner.enabled && waiting > 0 && (
+          <div className="paused-banner">
+            <span className="paused-dot" />
+            <span className="grow">{L.pausedBanner(waiting)}</span>
+            <button type="button" className="btn primary small" onClick={() => guard(api.setRunner({ enabled: true }))}>
+              {Icon.bolt}
+              {L.startAgents}
+            </button>
+          </div>
+        )}
+
+        {view.kind === "activity" ? (
+          <ActivityList events={b.events} onOpen={setOpenId} />
+        ) : (
+          <>
+            {view.kind === "needs" && b.inbox.length > 0 && <InboxStrip items={b.inbox} onOpen={setOpenId} />}
+            <TaskList
+              tasks={visible}
+              byId={byId}
+              running={running}
+              needsYou={needsYou}
+              selected={openId}
+              onOpen={setOpenId}
+              onNew={(status) => setCreating({ status })}
+              guard={guard}
+            />
+          </>
+        )}
+      </main>
+
+      <section className="detail-pane">
+        {openId != null ? (
+          <TaskDetailView
             key={openId}
             id={openId}
             tick={b.tick}
@@ -340,7 +599,25 @@ export default function App() {
             onNewSub={(parent) => setCreating({ parent_id: parent.id, workdir: parent.workdir, assignee: "dev" })}
             guard={guard}
           />
-        </>
+        ) : (
+          <EmptyDetail />
+        )}
+      </section>
+
+      {palette && (
+        <Palette
+          b={b}
+          agentNames={agentNames}
+          openId={openId}
+          onClose={() => setPalette(false)}
+          onOpen={(id) => {
+            setOpenId(id);
+            if (view.kind === "activity") setView({ kind: "all" });
+          }}
+          onNew={() => setCreating({})}
+          setView={setView}
+          guard={guard}
+        />
       )}
       {creating && (
         <NewTask
@@ -360,12 +637,144 @@ export default function App() {
   );
 }
 
-type Guard = (p: Promise<unknown>) => Promise<unknown>;
-type B = ReturnType<typeof useBoard>;
+// ---------------------------------------------------------------- sidebar
 
-// ---------------------------------------------------------------- header
+function Sidebar({ b, view, setView, onPalette, guard }: { b: B; view: View; setView: (v: View) => void; onPalette: () => void; guard: Guard }) {
+  const { t: L } = usePrefs();
+  const r = b.runner;
+  const nav = (v: View, icon: ReactNode, label: string, count?: number, alert?: boolean) => {
+    const on = v.kind === view.kind && (v.kind !== "agent" || (view.kind === "agent" && view.name === v.name));
+    return (
+      <button type="button" className={`nav-item ${on ? "on" : ""}`} onClick={() => setView(v)}>
+        <span className="nav-icon">{icon}</span>
+        <span className="nav-label">{label}</span>
+        {count != null && count > 0 && <span className={`nav-count ${alert ? "alert" : ""}`}>{count}</span>}
+      </button>
+    );
+  };
 
-function PrefsSwitcher() {
+  return (
+    <aside className="sidebar">
+      <div className="ws">
+        <Goat />
+        <span className="ws-name">GoatBoard</span>
+        <span className={`conn ${b.connected ? "on" : "off"}`} title={b.connected ? L.connOn : L.connOff} />
+      </div>
+
+      <button type="button" className="search-btn" onClick={onPalette}>
+        {Icon.search}
+        <span>{L.searchOrCommand}</span>
+        <Kbd>⌘K</Kbd>
+      </button>
+
+      <nav className="nav">
+        {nav({ kind: "all" }, Icon.list, L.allTasks, b.tasks.length)}
+        {nav({ kind: "needs" }, Icon.at, L.needsYou, b.inbox.length, true)}
+        {nav({ kind: "running" }, Icon.bolt, L.runningView, r?.running.length)}
+        {nav({ kind: "activity" }, Icon.pulse, L.activity)}
+      </nav>
+
+      {b.agents.length > 0 && (
+        <>
+          <div className="nav-head">{L.agents}</div>
+          <nav className="nav">
+            {b.agents.map((a) => {
+              const run = r?.running.find((x) => x.agent === a.name);
+              const on = view.kind === "agent" && view.name === a.name;
+              const tip = a.configured
+                ? L.agentTip(a.file ?? "", a.picks ?? "todo", !!a.unassigned, a.model, ago(a.last_seen))
+                : L.externalAgentTip(ago(a.last_seen));
+              return (
+                <button
+                  type="button"
+                  key={a.name}
+                  className={`nav-item agent ${on ? "on" : ""} ${a.enabled === false ? "disabled" : ""}`}
+                  onClick={() => setView({ kind: "agent", name: a.name })}
+                  title={tip}
+                >
+                  <Avatar name={a.name} size={18} live={!!run} />
+                  <span className="nav-label">{a.name}</span>
+                  {run ? (
+                    <span className="agent-busy" title={L.agentWorking(a.name)}>
+                      <Typing />
+                    </span>
+                  ) : a.enabled === false ? (
+                    <span className="nav-count">{L.disabled}</span>
+                  ) : null}
+                </button>
+              );
+            })}
+          </nav>
+        </>
+      )}
+
+      <div className="grow" />
+
+      {r && <RunnerCard r={r} guard={guard} />}
+      <Prefs />
+    </aside>
+  );
+}
+
+function RunnerCard({ r, guard }: { r: RunnerState; guard: Guard }) {
+  const { t: L } = usePrefs();
+  const pct = Math.min(100, (r.spent_today / Math.max(r.daily_budget_usd, 0.01)) * 100);
+  const setConc = (n: number) => guard(api.setRunner({ concurrency: Math.max(1, Math.min(8, n)) }));
+  return (
+    <div className={`runner ${r.enabled ? "on" : ""}`}>
+      <label className="switch" title={L.runnerTitle}>
+        <input type="checkbox" checked={r.enabled} onChange={(e) => guard(api.setRunner({ enabled: e.target.checked }))} />
+        <span className="track" />
+        <span className="switch-text">
+          <b>{r.enabled ? L.agentsWorking : L.agentsPaused}</b>
+          <small>{r.running.length ? L.nRunning(r.running.length) : r.enabled ? L.waitingTasks : L.enableToStart}</small>
+        </span>
+      </label>
+
+      <div className="runner-row" title={L.concurrencyTitle}>
+        <span>{L.atOnce}</span>
+        <span className="stepper">
+          <button type="button" onClick={() => setConc(r.concurrency - 1)} disabled={r.concurrency <= 1} aria-label="−">
+            −
+          </button>
+          <b>{r.concurrency}</b>
+          <button type="button" onClick={() => setConc(r.concurrency + 1)} disabled={r.concurrency >= 8} aria-label="+">
+            +
+          </button>
+        </span>
+      </div>
+
+      <div className={`budget ${pct >= 100 ? "over" : pct > 75 ? "warn" : ""}`} title={L.budgetTitle}>
+        <div className="runner-row">
+          <span>{L.today}</span>
+          <span className="money">
+            <b>${r.spent_today.toFixed(2)}</b> {L.of} $
+            <input
+              type="number"
+              min={0}
+              step={1}
+              defaultValue={r.daily_budget_usd}
+              key={r.daily_budget_usd}
+              onBlur={(e) => guard(api.setRunner({ daily_budget_usd: Number(e.target.value) }))}
+              onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+            />
+          </span>
+        </div>
+        <div className="meter">
+          <span style={{ width: `${pct}%` }} />
+        </div>
+      </div>
+
+      {r.running.length > 0 && (
+        <button type="button" className="btn danger block" onClick={() => confirm(L.confirmStopAll(r.running.length)) && guard(api.stopAll())}>
+          {Icon.stop} {L.stopAll}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function Prefs() {
   const { lang, setLang, theme, setTheme, t: L } = usePrefs();
   const themes: { v: ThemePref; icon: ReactNode }[] = [
     { v: "light", icon: Icon.sun },
@@ -374,9 +783,9 @@ function PrefsSwitcher() {
   ];
   return (
     <div className="prefs">
-      <div className="seg">
-        {(["es", "en"] as Lang[]).map((l) => (
-          <button type="button" key={l} aria-pressed={lang === l} className={lang === l ? "on" : ""} onClick={() => setLang(l)} title={L.language}>
+      <div className="seg" title={L.language}>
+        {(["en", "es"] as Lang[]).map((l) => (
+          <button type="button" key={l} aria-pressed={lang === l} className={lang === l ? "on" : ""} onClick={() => setLang(l)}>
             {l.toUpperCase()}
           </button>
         ))}
@@ -400,182 +809,14 @@ function PrefsSwitcher() {
   );
 }
 
-function Header({
-  b,
-  onNew,
-  side,
-  setSide,
-  filter,
-  setFilter,
-  guard,
-}: {
-  b: B;
-  onNew: () => void;
-  side: string | null;
-  setSide: (s: "activity" | "inbox" | null) => void;
-  filter: string;
-  setFilter: (s: string) => void;
-  guard: Guard;
-}) {
-  const { t: L } = usePrefs();
-  const r = b.runner;
-  const pct = r ? Math.min(100, (r.spent_today / Math.max(r.daily_budget_usd, 0.01)) * 100) : 0;
-  return (
-    <header className="header">
-      <div className="brand">
-        <span className="logo">
-          <i />
-          <i />
-          <i />
-        </span>
-        <span>Agent Board</span>
-        <span className={`conn ${b.connected ? "on" : "off"}`} title={b.connected ? L.connOn : L.connOff} />
-      </div>
+// ---------------------------------------------------------------- list
 
-      <label className="search">
-        {Icon.search}
-        <input placeholder={L.search} value={filter} onChange={(e) => setFilter(e.target.value)} />
-        {filter ? (
-          <button className="icon" onClick={() => setFilter("")}>
-            {Icon.close}
-          </button>
-        ) : (
-          <kbd>/</kbd>
-        )}
-      </label>
-
-      <div className="spacer" />
-
-      {r && (
-        <div className={`runner ${r.enabled ? "on" : ""}`}>
-          <label className="switch" title={L.runnerTitle}>
-            <input type="checkbox" checked={r.enabled} onChange={(e) => guard(api.setRunner({ enabled: e.target.checked }))} />
-            <span className="track" />
-            <span className="switch-label">
-              <b>{r.enabled ? L.agentsWorking : L.agentsPaused}</b>
-              <small>{r.running.length ? L.nRunning(r.running.length) : r.enabled ? L.waitingTasks : L.enableToStart}</small>
-            </span>
-          </label>
-          <div className="divider" />
-          <label className="field" title={L.concurrencyTitle}>
-            <small>{L.atOnce}</small>
-            <input
-              type="number"
-              min={1}
-              max={8}
-              value={r.concurrency}
-              onChange={(e) => guard(api.setRunner({ concurrency: Number(e.target.value) }))}
-            />
-          </label>
-          <div className="divider" />
-          <div className={`budget ${pct >= 100 ? "over" : pct > 75 ? "warn" : ""}`} title={L.budgetTitle}>
-            <small>
-              {L.spentOf(r.spent_today.toFixed(2))}
-              <input
-                type="number"
-                min={0}
-                step={1}
-                defaultValue={r.daily_budget_usd}
-                key={r.daily_budget_usd}
-                onBlur={(e) => guard(api.setRunner({ daily_budget_usd: Number(e.target.value) }))}
-              />
-            </small>
-            <div className="meter">
-              <span style={{ width: `${pct}%` }} />
-            </div>
-          </div>
-          {r.running.length > 0 && (
-            <button className="danger small" onClick={() => confirm(L.confirmStopAll(r.running.length)) && guard(api.stopAll())}>
-              {Icon.stop} {L.stopAll}
-            </button>
-          )}
-        </div>
-      )}
-
-      <div className="header-actions">
-        <PrefsSwitcher />
-        <button
-          className={`ghost icon-btn ${side === "inbox" ? "active" : ""}`}
-          onClick={() => setSide(side === "inbox" ? null : "inbox")}
-          title={L.mentionsTitle}
-        >
-          {Icon.at}
-          {b.inbox.length > 0 && <span className="count">{b.inbox.length}</span>}
-        </button>
-        <button
-          className={`ghost icon-btn ${side === "activity" ? "active" : ""}`}
-          onClick={() => setSide(side === "activity" ? null : "activity")}
-          title={L.activity}
-        >
-          {Icon.pulse}
-        </button>
-        <button className="primary" onClick={onNew} title={L.shortcut("n")}>
-          {Icon.plus} {L.newTask}
-        </button>
-      </div>
-    </header>
-  );
-}
-
-function AgentsBar({ agents, byId, running, onOpen }: { agents: Agent[]; byId: Map<number, Task>; running: Run[]; onOpen: (id: number) => void }) {
-  const { t: L } = usePrefs();
-  if (!agents.length) return null;
-  return (
-    <div className="agents">
-      {agents.map((a) => {
-        const run = running.find((r) => r.agent === a.name);
-        const taskId = run?.task_id ?? a.current_task;
-        const task = taskId ? byId.get(taskId) : undefined;
-        const working = !!run;
-        const tip = a.configured
-          ? L.agentTip(a.file ?? "", a.picks ?? "todo", !!a.unassigned, a.model, ago(a.last_seen))
-          : L.externalAgentTip(ago(a.last_seen));
-        return (
-          <div
-            key={a.name}
-            className={`agent ${working ? "working" : ""} ${a.configured ? "" : "external"} ${a.enabled === false ? "disabled" : ""}`}
-            title={tip}
-            onClick={() => taskId && onOpen(taskId)}
-            style={{ ["--c" as string]: agentColor(a.name) }}
-          >
-            <Avatar name={a.name} size={28} ring={working} />
-            <div className="agent-info">
-              <div className="agent-name">
-                {a.name}
-                {a.role && a.role !== a.name && <span className="muted"> · {a.role}</span>}
-              </div>
-              <div className="agent-doing">
-                {working && task ? (
-                  <>
-                    <span className="typing">
-                      <i />
-                      <i />
-                      <i />
-                    </span>
-                    {run!.kind === "mention" ? L.respondingIn : run!.kind === "review" ? L.reviewing : L.workingOn} #{task.id} {task.title}
-                  </>
-                ) : a.enabled === false ? (
-                  L.disabled
-                ) : (
-                  <span className="muted">
-                    {a.picks === "review" ? L.reviewsColumn : a.unassigned ? L.plansUnassigned : L.freeSeen(ago(a.last_seen))}
-                  </span>
-                )}
-              </div>
-            </div>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------- board
-
-function Board({
+function TaskList({
   tasks,
   byId,
   running,
+  needsYou,
+  selected,
   onOpen,
   onNew,
   guard,
@@ -583,13 +824,14 @@ function Board({
   tasks: Task[];
   byId: Map<number, Task>;
   running: Map<number, Run>;
+  needsYou: Set<number>;
+  selected: number | null;
   onOpen: (id: number) => void;
   onNew: (s: Status) => void;
   guard: Guard;
 }) {
   const { t: L } = usePrefs();
-  const [over, setOver] = useState<Status | null>(null);
-  const [dragging, setDragging] = useState(false);
+  const [collapsed, setCollapsed] = useState<Set<Status>>(() => new Set());
   const subCount = useMemo(() => {
     const m = new Map<number, { total: number; done: number }>();
     for (const t of byId.values())
@@ -602,48 +844,66 @@ function Board({
     return m;
   }, [byId]);
 
+  if (!tasks.length)
+    return (
+      <div className="list-empty">
+        <div className="empty-art" aria-hidden="true">
+          <StatusIcon s="done" size={28} />
+        </div>
+        <b>{L.noTasks}</b>
+        <span>{L.noTasksHint}</span>
+      </div>
+    );
+
   return (
-    <div className={`board ${dragging ? "dragging" : ""}`} onDragStart={() => setDragging(true)} onDragEnd={() => setDragging(false)}>
-      {STATUSES.map((s) => {
-        const col = tasks.filter((t) => t.status === s);
+    <div className="list">
+      {GROUPS.map((s) => {
+        const rows = tasks.filter((t) => t.status === s);
+        if (!rows.length) return null;
+        const isCollapsed = collapsed.has(s);
         return (
-          <section
-            key={s}
-            className={`column ${s} ${over === s ? "over" : ""}`}
-            onDragOver={(e) => {
-              e.preventDefault();
-              setOver(s);
-            }}
-            onDragLeave={() => setOver(null)}
-            onDrop={(e) => {
-              setOver(null);
-              setDragging(false);
-              const id = Number(e.dataTransfer.getData("text/task"));
-              const t = byId.get(id);
-              if (t && t.status !== s) guard(api.updateTask(id, { status: s, note: "moved on the board" }));
-            }}
-          >
-            <header className="col-head" title={L.statusHint[s]}>
-              <span className={`pill ${s}`} />
-              <h2>{L.status[s]}</h2>
-              <span className="col-count">{col.length}</span>
-              <button className="icon add" onClick={() => onNew(s)} title={L.newTaskIn(L.status[s])}>
+          <section key={s} className={`group ${s}`}>
+            <header className="group-head" title={L.statusHint[s]}>
+              <button
+                type="button"
+                className={`collapse ${isCollapsed ? "closed" : ""}`}
+                onClick={() => {
+                  const next = new Set(collapsed);
+                  if (isCollapsed) next.delete(s);
+                  else next.add(s);
+                  setCollapsed(next);
+                }}
+              >
+                {Icon.chevron}
+                <StatusIcon s={s} />
+                <span className="group-name">{L.status[s]}</span>
+                <span className="group-count">{rows.length}</span>
+              </button>
+              <span className="grow" />
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => onNew(s)}
+                title={L.newTaskIn(L.status[s])}
+                aria-label={L.newTaskIn(L.status[s])}
+              >
                 {Icon.plus}
               </button>
             </header>
-            <div className="cards">
-              {col.map((t) => (
-                <Card
+            {!isCollapsed &&
+              rows.map((t) => (
+                <Row
                   key={t.id}
                   t={t}
                   run={running.get(t.id)}
                   sub={subCount.get(t.id)}
                   parent={t.parent_id ? byId.get(t.parent_id) : undefined}
+                  needsYou={needsYou.has(t.id)}
+                  selected={selected === t.id}
                   onOpen={onOpen}
+                  guard={guard}
                 />
               ))}
-              {col.length === 0 && <div className="empty">{L.statusHint[s]}</div>}
-            </div>
           </section>
         );
       })}
@@ -651,80 +911,110 @@ function Board({
   );
 }
 
-function Card({
+function Row({
   t,
   run,
   sub,
   parent,
+  needsYou,
+  selected,
   onOpen,
+  guard,
 }: {
   t: Task;
   run?: Run;
   sub?: { total: number; done: number };
   parent?: Task;
+  needsYou: boolean;
+  selected: boolean;
   onOpen: (id: number) => void;
+  guard: Guard;
 }) {
   const { t: L } = usePrefs();
   const who = run?.agent ?? t.claimed_by ?? t.assignee;
   return (
-    <article
-      className={`card ${t.status} ${run ? "running" : ""}`}
-      draggable
-      onDragStart={(e) => {
-        e.dataTransfer.setData("text/task", String(t.id));
-        e.dataTransfer.effectAllowed = "move";
-      }}
-      onClick={() => onOpen(t.id)}
-      style={run ? { ["--c" as string]: agentColor(run.agent) } : undefined}
-    >
-      {parent && (
-        <div className="card-parent" title={parent.title}>
-          {Icon.sub} <span>{parent.title}</span>
-        </div>
-      )}
-      <div className="title">{t.title}</div>
-      {sub && (
-        <div className="subprog" title={L.subtasksDone(sub.done, sub.total)}>
-          <div className="bar">
-            <span style={{ width: `${(sub.done / sub.total) * 100}%` }} />
-          </div>
-          <span>
+    <div className={`row ${selected ? "sel" : ""} ${t.status}`} data-row={t.id} onClick={() => onOpen(t.id)}>
+      <StatusMenu t={t} guard={guard} />
+      <span className="row-id">#{t.id}</span>
+      <span className="row-title">
+        <span className="title-text">{t.title}</span>
+        {parent && (
+          <span className="row-parent" title={parent.title}>
+            {Icon.sub}
+            {L.inTask(parent.id)}
+          </span>
+        )}
+        {sub && (
+          <span className="row-sub" title={L.subtasksDone(sub.done, sub.total)}>
+            <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+              <circle cx="8" cy="8" r="6" fill="none" stroke="var(--line-2)" strokeWidth="2.4" />
+              <circle
+                cx="8"
+                cy="8"
+                r="6"
+                fill="none"
+                stroke="var(--s-done)"
+                strokeWidth="2.4"
+                strokeDasharray={`${(sub.done / sub.total) * 37.7} 37.7`}
+                transform="rotate(-90 8 8)"
+                strokeLinecap="round"
+              />
+            </svg>
             {sub.done}/{sub.total}
           </span>
-        </div>
-      )}
-      <div className="card-foot">
-        <span className="id">#{t.id}</span>
-        <Flag p={t.priority} />
+        )}
+      </span>
+      <span className="row-badges">
+        {needsYou && <span className="pill ask">{L.needsYouPill}</span>}
         {t.attempts > 0 && t.status !== "done" && (
-          <span className="attempts" title={L.failedAttempts(t.attempts)}>
+          <span className="pill retry" title={L.failedAttempts(t.attempts)}>
             {Icon.retry}
             {t.attempts}
           </span>
         )}
-        <span className="spacer" />
         {run ? (
-          <span className="live" title={L.agentWorking(run.agent)}>
-            <span className="typing">
-              <i />
-              <i />
-              <i />
-            </span>
+          <span className="pill live" style={{ ["--c" as string]: agentColor(run.agent) }} title={L.agentWorking(run.agent)}>
+            <Typing />
+            {run.agent}
           </span>
         ) : t.claimed_by ? (
-          <span className="claimed" title={L.claimedBy(t.claimed_by)}>
+          <span className="pill" title={L.claimedBy(t.claimed_by)}>
             {Icon.lock}
+            {t.claimed_by}
           </span>
-        ) : (
-          <span className="time">{ago(t.updated_at)}</span>
-        )}
-        {who ? <Avatar name={who} size={20} ring={!!run} /> : <span className="unassigned" title={L.unassignedTip} />}
-      </div>
-    </article>
+        ) : null}
+      </span>
+      <span className="row-prio" title={L.priorityOpt(t.priority)}>
+        <PriorityIcon p={t.priority} />
+      </span>
+      <span className="row-who">
+        {who ? <Avatar name={who} size={20} live={!!run} /> : <span className="avatar empty" title={L.unassignedTip} />}
+      </span>
+      <span className="row-age">{ago(t.updated_at)}</span>
+    </div>
   );
 }
 
-// ---------------------------------------------------------------- side panels
+function InboxStrip({ items, onOpen }: { items: InboxItem[]; onOpen: (id: number) => void }) {
+  const { t: L } = usePrefs();
+  return (
+    <div className="inbox">
+      {items.map((m) => (
+        <button type="button" key={m.id} className="inbox-item" onClick={() => onOpen(m.task_id)}>
+          <Avatar name={m.author} size={24} />
+          <span className="inbox-text">
+            <span className="inbox-meta">
+              <b>{m.author}</b> · #{m.task_id} {m.task_title} · {L.ago(ago(m.created_at))}
+            </span>
+            <span className="inbox-body">
+              <Rich text={m.body} />
+            </span>
+          </span>
+        </button>
+      ))}
+    </div>
+  );
+}
 
 function useEventText() {
   const { t: L } = usePrefs();
@@ -745,7 +1035,7 @@ function useEventText() {
       case "task.lease_expired":
         return L.ev.leaseExpired;
       case "message.created":
-        return L.ev.commented(String(p.body).slice(0, 90));
+        return L.ev.commented(String(p.body).slice(0, 120));
       case "run.started":
         return L.ev.started(p.kind);
       case "run.ended":
@@ -760,83 +1050,57 @@ function useEventText() {
   };
 }
 
-function SidePanel({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
-  return (
-    <aside className="side">
-      <div className="side-head">
-        <h3>{title}</h3>
-        <button className="icon" onClick={onClose}>
-          {Icon.close}
-        </button>
-      </div>
-      {children}
-    </aside>
-  );
-}
-
-function Activity({ events, onOpen, onClose }: { events: BoardEvent[]; onOpen: (id: number) => void; onClose: () => void }) {
+function ActivityList({ events, onOpen }: { events: BoardEvent[]; onOpen: (id: number) => void }) {
   const { t: L } = usePrefs();
   const text = useEventText();
   const who = useWho();
+  const shown = events.filter((e) => e.type !== "agent.updated");
+  if (!shown.length)
+    return (
+      <div className="list-empty">
+        <b>{L.nothingYet}</b>
+      </div>
+    );
   return (
-    <SidePanel title={L.activity} onClose={onClose}>
-      <ul className="feed">
-        {events
-          .filter((e) => e.type !== "agent.updated")
-          .map((e) => (
-            <li key={e.id}>
-              <Avatar name={e.actor} size={22} />
-              <div>
-                <div>
-                  <b>{who(e.actor)}</b> {text(e)}
-                </div>
-                <div className="muted small">
-                  {e.task_id != null && e.type !== "task.deleted" && (
-                    <>
-                      <a onClick={() => onOpen(e.task_id!)}>#{e.task_id}</a> ·{" "}
-                    </>
-                  )}
-                  {L.ago(ago(e.created_at))}
-                </div>
-              </div>
-            </li>
-          ))}
-        {!events.length && <p className="muted">{L.nothingYet}</p>}
-      </ul>
-    </SidePanel>
+    <ol className="activity">
+      {shown.map((e) => (
+        <li key={e.id}>
+          <Avatar name={e.actor} size={22} />
+          <div className="act-text">
+            <b>{who(e.actor)}</b> {text(e)}
+            {e.task_id != null && e.type !== "task.deleted" && (
+              <a className="ref" onClick={() => onOpen(e.task_id!)}>
+                {" "}
+                #{e.task_id}
+              </a>
+            )}
+          </div>
+          <span className="act-time">{ago(e.created_at)}</span>
+        </li>
+      ))}
+    </ol>
   );
 }
 
-function Inbox({ items, onOpen, onClose }: { items: InboxItem[]; onOpen: (id: number) => void; onClose: () => void }) {
+// ---------------------------------------------------------------- detail
+
+function EmptyDetail() {
   const { t: L } = usePrefs();
   return (
-    <SidePanel title={L.mentionsTitle} onClose={onClose}>
-      {!items.length && <p className="muted">{L.inboxEmpty}</p>}
-      <ul className="feed">
-        {items.map((m) => (
-          <li key={m.id} className="inbox-item" onClick={() => onOpen(m.task_id)}>
-            <Avatar name={m.author} size={26} />
-            <div>
-              <div className="inbox-task">
-                <span className={`pill ${m.task_status}`} /> #{m.task_id} {m.task_title}
-              </div>
-              <div className="inbox-body">
-                <Rich text={m.body} />
-              </div>
-              <div className="muted small">
-                {m.author} · {L.ago(ago(m.created_at))}
-              </div>
-            </div>
-          </li>
-        ))}
-      </ul>
-    </SidePanel>
+    <div className="detail-empty">
+      <div className="keys">
+        <Kbd>J</Kbd>
+        <Kbd>K</Kbd>
+        <Kbd>C</Kbd>
+        <Kbd>⌘K</Kbd>
+      </div>
+      <b>{L.selectTask}</b>
+      <span>{L.selectTaskHint}</span>
+    </div>
   );
 }
 
-// ---------------------------------------------------------------- task panel
-
-function TaskPanel({
+function TaskDetailView({
   id,
   tick,
   logTick,
@@ -883,70 +1147,77 @@ function TaskPanel({
       .catch(() => {});
   }, [id, tick]);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: scroll to the end when a message arrives
-  useEffect(() => threadEnd.current?.scrollIntoView({ block: "end" }), [t?.messages.length]);
+  // Opening a task shows it from the top; only a new message scrolls the thread to the end.
+  const seen = useRef<number | null>(null);
+  const count = t?.messages.length;
+  useEffect(() => {
+    if (count == null) return;
+    if (seen.current != null && count > seen.current) threadEnd.current?.scrollIntoView({ block: "end", behavior: "smooth" });
+    seen.current = count;
+  }, [count]);
 
   if (missing)
     return (
-      <div className="panel">
-        <div className="panel-head">
-          <span className="spacer" />
-          <button className="icon" onClick={onClose}>
+      <div className="detail">
+        <div className="detail-head">
+          <span className="grow" />
+          <button type="button" className="icon-btn" onClick={onClose} aria-label={L.close}>
             {Icon.close}
           </button>
         </div>
-        <p className="muted" style={{ padding: "0 22px" }}>
-          {L.taskMissing(id)}
-        </p>
+        <p className="muted pad">{L.taskMissing(id)}</p>
       </div>
     );
-  if (!t) return <div className="panel" />;
+  if (!t) return <div className="detail" />;
 
   const save = (patch: Partial<Task> & { note?: string }) => guard(api.updateTask(t.id, patch));
-  const editing = draft != null;
   const blockedBy = t.depends_on.filter((d) => byId.get(d)?.status !== "done");
   const subDone = t.subtasks.filter((s) => s.status === "done").length;
   const time = (ts: number) => fmtTime(ts, lang);
+  const assignees = [...new Set([...agentNames, ...(t.assignee ? [t.assignee] : [])])];
 
   return (
-    <div className="panel">
-      <div className="panel-head">
-        <span className="id big">#{t.id}</span>
-        <label className={`status-select ${t.status}`}>
-          <span className={`pill ${t.status}`} />
-          <select value={t.status} onChange={(e) => save({ status: e.target.value as Status })}>
-            {STATUSES.map((s) => (
-              <option key={s} value={s}>
-                {L.status[s]}
-              </option>
-            ))}
-          </select>
-        </label>
-        <span className="spacer" />
-        {!editing && (
-          <button className="ghost small" onClick={() => setDraft({ title: t.title, description: t.description, workdir: t.workdir ?? "" })}>
-            {L.edit}
+    <div className="detail">
+      <div className="detail-head">
+        <span className="crumbs">
+          <span className="mono">#{t.id}</span>
+          {t.parent_id && (
+            <a className="crumb-link" onClick={() => onOpen(t.parent_id!)} title={L.subtaskOf(t.parent_id, byId.get(t.parent_id)?.title ?? "")}>
+              {Icon.sub}
+              <span>
+                #{t.parent_id} {byId.get(t.parent_id)?.title}
+              </span>
+            </a>
+          )}
+        </span>
+        <span className="grow" />
+        {!draft && (
+          <button
+            type="button"
+            className="icon-btn"
+            title={L.edit}
+            aria-label={L.edit}
+            onClick={() => setDraft({ title: t.title, description: t.description, workdir: t.workdir ?? "" })}
+          >
+            {Icon.edit}
           </button>
         )}
         <button
-          className="ghost small danger-text"
+          type="button"
+          className="icon-btn danger"
+          title={L.delete}
+          aria-label={L.delete}
           onClick={() => confirm(L.confirmDelete(t.id, t.title, t.subtasks.length > 0)) && guard(api.deleteTask(t.id).then(onClose))}
         >
-          {L.delete}
+          {Icon.trash}
         </button>
-        <button className="icon" onClick={onClose} title={L.close}>
+        <button type="button" className="icon-btn" onClick={onClose} title={L.close} aria-label={L.close}>
           {Icon.close}
         </button>
       </div>
 
-      <div className="panel-body">
-        {t.parent_id && (
-          <a className="breadcrumb" onClick={() => onOpen(t.parent_id!)}>
-            {Icon.sub} {L.subtaskOf(t.parent_id, byId.get(t.parent_id)?.title ?? "")}
-          </a>
-        )}
-
-        {editing ? (
+      <div className="detail-body">
+        {draft ? (
           <div className="edit">
             <input className="title-input" value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} />
             <textarea
@@ -955,18 +1226,22 @@ function TaskPanel({
               onChange={(e) => setDraft({ ...draft, description: e.target.value })}
               placeholder={L.description}
             />
-            <input
-              className="mono"
-              value={draft.workdir}
-              onChange={(e) => setDraft({ ...draft, workdir: e.target.value })}
-              placeholder={L.workdirPlaceholder}
-            />
-            <div className="row end">
-              <button className="ghost" onClick={() => setDraft(null)}>
+            <label className="input-icon">
+              {Icon.folder}
+              <input
+                className="mono"
+                value={draft.workdir}
+                onChange={(e) => setDraft({ ...draft, workdir: e.target.value })}
+                placeholder={L.workdirPlaceholder}
+              />
+            </label>
+            <div className="actions">
+              <button type="button" className="btn ghost" onClick={() => setDraft(null)}>
                 {L.cancel}
               </button>
               <button
-                className="primary"
+                type="button"
+                className="btn primary"
                 onClick={() =>
                   save({ title: draft.title, description: draft.description, workdir: draft.workdir.trim() || null }).then(() => setDraft(null))
                 }
@@ -977,92 +1252,130 @@ function TaskPanel({
           </div>
         ) : (
           <>
-            <h1 className="task-title">{t.title}</h1>
+            <h2 className="task-title">{t.title}</h2>
             {t.description ? (
               <div className="desc">
                 <Rich text={t.description} onOpen={onOpen} />
               </div>
             ) : (
-              <button className="ghost add-desc" onClick={() => setDraft({ title: t.title, description: "", workdir: t.workdir ?? "" })}>
+              <button type="button" className="add-desc" onClick={() => setDraft({ title: t.title, description: "", workdir: t.workdir ?? "" })}>
                 {L.addDescription}
               </button>
             )}
           </>
         )}
 
-        <div className="props">
-          <Prop label={L.assignedTo}>
-            <div className="select-wrap">
-              {t.assignee ? <Avatar name={t.assignee} size={18} /> : <span className="unassigned" />}
-              <select value={t.assignee ?? ""} onChange={(e) => save({ assignee: e.target.value || null })}>
-                <option value="">{L.unassignedPlanner}</option>
-                {[...new Set([...agentNames, ...(t.assignee ? [t.assignee] : [])])].map((n) => (
-                  <option key={n}>{n}</option>
-                ))}
-              </select>
-            </div>
-          </Prop>
-          <Prop label={L.priority}>
-            <div className="select-wrap">
-              <select value={t.priority} onChange={(e) => save({ priority: Number(e.target.value) })}>
-                {[0, 1, 2, 3].map((p) => (
-                  <option key={p} value={p}>
-                    {L.priorityOpt(p)}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </Prop>
+        <dl className="props">
+          <dt>{L.status_}</dt>
+          <dd>
+            <StatusMenu t={t} guard={guard} withLabel />
+          </dd>
+          <dt>{L.assignedTo}</dt>
+          <dd>
+            <Menu
+              trigger={
+                <>
+                  {t.assignee ? <Avatar name={t.assignee} size={18} /> : <span className="avatar empty" />}
+                  <span className={t.assignee ? "" : "muted"}>{t.assignee ?? L.unassignedPlanner}</span>
+                </>
+              }
+              items={[
+                {
+                  key: "",
+                  label: L.unassignedPlanner,
+                  icon: <span className="avatar empty" />,
+                  active: !t.assignee,
+                  onSelect: () => save({ assignee: null }),
+                },
+                ...assignees.map((n) => ({
+                  key: n,
+                  label: n,
+                  icon: <Avatar name={n} size={18} />,
+                  active: t.assignee === n,
+                  onSelect: () => save({ assignee: n }),
+                })),
+              ]}
+            />
+          </dd>
+          <dt>{L.priority}</dt>
+          <dd>
+            <Menu
+              trigger={
+                <>
+                  <PriorityIcon p={t.priority} />
+                  <span className={t.priority ? "" : "muted"}>{L.priorityOpt(t.priority)}</span>
+                </>
+              }
+              items={[0, 1, 2, 3].map((p) => ({
+                key: String(p),
+                label: L.priorityOpt(p),
+                icon: <PriorityIcon p={p} />,
+                active: t.priority === p,
+                onSelect: () => save({ priority: p }),
+              }))}
+            />
+          </dd>
           {t.claimed_by && (
-            <Prop label={L.claimedByLabel}>
-              <Avatar name={t.claimed_by} size={18} /> {t.claimed_by}
-              <span className="muted small">
-                {L.until(t.lease_until ? new Date(t.lease_until).toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" }) : "—")}
-              </span>
-            </Prop>
+            <>
+              <dt>{L.claimedByLabel}</dt>
+              <dd className="static">
+                <Avatar name={t.claimed_by} size={18} /> {t.claimed_by}
+                <span className="muted">
+                  · {L.until(t.lease_until ? new Date(t.lease_until).toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" }) : "—")}
+                </span>
+              </dd>
+            </>
           )}
-          <Prop label={L.directory}>
+          <dt>{L.directory}</dt>
+          <dd className="static">
             {Icon.folder}
             <span className="mono ellipsis" title={t.workdir ?? ""}>
               {t.workdir ?? <span className="muted">{L.tempFolder}</span>}
             </span>
-          </Prop>
+          </dd>
           {t.depends_on.length > 0 && (
-            <Prop label={L.dependsOn}>
-              {t.depends_on.map((d) => (
-                <a key={d} className={`dep ${byId.get(d)?.status === "done" ? "ok" : ""}`} onClick={() => onOpen(d)}>
-                  {Icon.link} #{d}
-                </a>
-              ))}
-              {blockedBy.length > 0 && <span className="muted small">{L.waitingN(blockedBy.length)}</span>}
-            </Prop>
+            <>
+              <dt>{L.dependsOn}</dt>
+              <dd className="static wrap">
+                {t.depends_on.map((d) => {
+                  const dep = byId.get(d);
+                  return (
+                    <a key={d} className="dep" onClick={() => onOpen(d)} title={dep?.title}>
+                      {dep ? <StatusIcon s={dep.status} size={12} /> : Icon.link}#{d}
+                    </a>
+                  );
+                })}
+                {blockedBy.length > 0 && <span className="muted">{L.waitingN(blockedBy.length)}</span>}
+              </dd>
+            </>
           )}
-          <Prop label={L.created}>
-            <span className="muted">{L.createdBy(t.created_by === "human" ? L.youObj : t.created_by, ago(t.created_at), t.attempts)}</span>
-          </Prop>
-        </div>
+          <dt>{L.created}</dt>
+          <dd className="static muted">{L.createdBy(t.created_by === "human" ? L.youObj : t.created_by, ago(t.created_at), t.attempts)}</dd>
+        </dl>
 
-        <section>
-          <div className="section-head">
+        <section className="block">
+          <div className="block-head">
             <h3>{L.subtasks}</h3>
             {t.subtasks.length > 0 && (
-              <span className="muted small">
+              <span className="muted">
                 {subDone}/{t.subtasks.length}
               </span>
             )}
-            <span className="spacer" />
-            <button className="ghost tiny" onClick={() => onNewSub(t)}>
+            <span className="grow" />
+            <button type="button" className="btn ghost tiny" onClick={() => onNewSub(t)}>
               {Icon.plus} {L.add}
             </button>
           </div>
           {t.subtasks.length > 0 && (
             <ul className="subs">
               {t.subtasks.map((s) => (
-                <li key={s.id} onClick={() => onOpen(s.id)} className={s.status}>
-                  <span className={`pill ${s.status}`} />
-                  <span className="sub-title">{s.title}</span>
-                  <span className="muted small">{L.status[s.status]}</span>
-                  {s.assignee && <Avatar name={s.assignee} size={18} />}
+                <li key={s.id}>
+                  <button type="button" onClick={() => onOpen(s.id)} className={s.status}>
+                    <StatusIcon s={s.status} />
+                    <span className="mono muted">#{s.id}</span>
+                    <span className="sub-title">{s.title}</span>
+                    {s.assignee && <Avatar name={s.assignee} size={18} />}
+                  </button>
                 </li>
               ))}
             </ul>
@@ -1070,31 +1383,34 @@ function TaskPanel({
         </section>
 
         {runs.length > 0 && (
-          <section>
-            <div className="section-head">
+          <section className="block">
+            <div className="block-head">
               <h3>{L.runs}</h3>
-              <span className="muted small">{L.totalCost(runs.reduce((a, r) => a + (r.cost_usd ?? 0), 0).toFixed(3))}</span>
+              <span className="grow" />
+              <span className="muted">{L.totalCost(runs.reduce((a, r) => a + (r.cost_usd ?? 0), 0).toFixed(3))}</span>
             </div>
-            {runs.map((r) => (
-              <RunView key={r.id} run={r} live={liveLogs.get(r.id)} logTick={logTick} guard={guard} />
-            ))}
+            <div className="runs">
+              {runs.map((r) => (
+                <RunView key={r.id} run={r} live={liveLogs.get(r.id)} logTick={logTick} guard={guard} />
+              ))}
+            </div>
           </section>
         )}
 
-        <section className="thread">
-          <div className="section-head">
+        <section className="block thread">
+          <div className="block-head">
             <h3>{L.conversation}</h3>
           </div>
           {t.messages.map((m) =>
             m.kind === "comment" ? (
               <div key={m.id} className={`msg ${m.author === "human" ? "mine" : ""}`}>
-                <Avatar name={m.author} size={28} />
-                <div className="bubble">
+                <Avatar name={m.author} size={26} />
+                <div className="msg-main">
                   <div className="msg-head">
-                    <b className="agent-text" style={{ ["--c" as string]: agentColor(m.author) }}>
+                    <b className="who" style={{ ["--c" as string]: agentColor(m.author) }}>
                       {who(m.author)}
                     </b>
-                    <span className="muted small">{time(m.created_at)}</span>
+                    <span className="muted">{time(m.created_at)}</span>
                   </div>
                   <div className="msg-body">
                     <Rich text={m.body} onOpen={onOpen} />
@@ -1102,29 +1418,28 @@ function TaskPanel({
                 </div>
               </div>
             ) : (
-              <div key={m.id} className={`event-line ${m.kind}`}>
-                <span className="event-dot" style={{ background: agentColor(m.author) }} />
-                <span>
+              <div key={m.id} className={`event ${m.kind}`}>
+                <span className="event-dot" style={{ ["--c" as string]: agentColor(m.author) }} />
+                <span className="event-text">
                   <b>{who(m.author)}</b> <Rich text={prettyStatus(m.body, L.status)} onOpen={onOpen} />
                 </span>
-                <span className="muted small">{time(m.created_at)}</span>
+                <span className="muted">{time(m.created_at)}</span>
               </div>
             ),
           )}
-          {t.messages.length === 0 && <div className="empty">{L.emptyThread}</div>}
+          {t.messages.length === 0 && <div className="thread-empty">{L.emptyThread}</div>}
           <div ref={threadEnd} />
         </section>
       </div>
 
       <form
-        className="comment-box"
+        className="composer"
         onSubmit={(e) => {
           e.preventDefault();
           if (!comment.trim()) return;
           guard(api.comment(t.id, comment).then(() => setComment("")));
         }}
       >
-        <Avatar name="human" size={28} />
         <textarea
           rows={2}
           value={comment}
@@ -1134,19 +1449,26 @@ function TaskPanel({
             if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) (e.currentTarget.form as HTMLFormElement).requestSubmit();
           }}
         />
-        <button className="primary" disabled={!comment.trim()} title="⌘↵">
-          {L.send}
-        </button>
+        <div className="composer-foot">
+          <span className="mentions">
+            {["dev", "reviewer", "planner"].map((n) => (
+              <button
+                type="button"
+                key={n}
+                className="mention-chip"
+                style={{ ["--c" as string]: agentColor(n) }}
+                onClick={() => setComment((c) => `${c}${c && !c.endsWith(" ") ? " " : ""}@${n} `)}
+              >
+                @{n}
+              </button>
+            ))}
+          </span>
+          <button type="submit" className="btn primary small" disabled={!comment.trim()}>
+            {L.send}
+            <Kbd>⌘↵</Kbd>
+          </button>
+        </div>
       </form>
-    </div>
-  );
-}
-
-function Prop({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="prop">
-      <div className="prop-label">{label}</div>
-      <div className="prop-value">{children}</div>
     </div>
   );
 }
@@ -1190,31 +1512,31 @@ function RunView({ run, live, logTick, guard }: { run: Run; live?: LogLine[]; lo
   }, [open, lines.length, logTick]);
 
   return (
-    <div className={`run ${run.status}`}>
-      <div className="run-head" onClick={() => setOpen(!open)}>
-        <span className={`caret ${open ? "open" : ""}`}>▸</span>
-        <Avatar name={run.agent} size={20} ring={isRunning} />
+    <div className={`run ${run.status} ${open ? "open" : ""}`}>
+      <button type="button" className="run-head" onClick={() => setOpen(!open)}>
+        <span className="caret">{Icon.chevron}</span>
+        <Avatar name={run.agent} size={18} live={isRunning} />
         <b>{run.agent}</b>
         <span className="muted">{L.runKind[run.kind]}</span>
         <span className={`run-status ${run.status}`}>
           {isRunning && <span className="spinner" />}
           {L.runStatus[run.status]}
         </span>
-        <span className="spacer" />
-        <span className="muted small">{duration(run.started_at, run.ended_at)}</span>
+        <span className="grow" />
+        <span className="muted">{duration(run.started_at, run.ended_at)}</span>
         {run.cost_usd != null && <span className="cost">${run.cost_usd.toFixed(3)}</span>}
-        {isRunning && (
-          <button
-            className="danger tiny"
-            onClick={(e) => {
-              e.stopPropagation();
-              if (confirm(L.confirmKill(run.agent))) guard(api.killRun(run.id));
-            }}
-          >
-            {Icon.stop} {L.stop}
-          </button>
-        )}
-      </div>
+      </button>
+      {isRunning && (
+        <button
+          type="button"
+          className="btn danger tiny run-stop"
+          onClick={() => {
+            if (confirm(L.confirmKill(run.agent))) guard(api.killRun(run.id));
+          }}
+        >
+          {Icon.stop} {L.stop}
+        </button>
+      )}
       {open && (
         <div className="log" ref={box}>
           {lines.length === 0 && <div className="muted">{isRunning ? L.starting : L.noOutput}</div>}
@@ -1226,6 +1548,159 @@ function RunView({ run, live, logTick, guard }: { run: Run; live?: LogLine[]; lo
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- command palette
+
+interface Command {
+  key: string;
+  label: string;
+  icon: ReactNode;
+  hint?: string;
+  section: "commands" | "tasks";
+  run: () => void;
+}
+
+function Palette({
+  b,
+  agentNames,
+  openId,
+  onClose,
+  onOpen,
+  onNew,
+  setView,
+  guard,
+}: {
+  b: B;
+  agentNames: string[];
+  openId: number | null;
+  onClose: () => void;
+  onOpen: (id: number) => void;
+  onNew: () => void;
+  setView: (v: View) => void;
+  guard: Guard;
+}) {
+  const { t: L, lang, setLang, setTheme, resolvedTheme } = usePrefs();
+  const [q, setQ] = useState("");
+  const [sel, setSel] = useState(0);
+  const list = useRef<HTMLDivElement>(null);
+  const current = openId != null ? b.tasks.find((t) => t.id === openId) : undefined;
+
+  const all = useMemo<Command[]>(() => {
+    const cmds: Command[] = [
+      { key: "new", label: L.createTask, icon: Icon.plus, hint: "C", section: "commands", run: onNew },
+      {
+        key: "runner",
+        label: b.runner?.enabled ? L.pauseAgents : L.startAgents,
+        icon: Icon.bolt,
+        section: "commands",
+        run: () => guard(api.setRunner({ enabled: !b.runner?.enabled })),
+      },
+      { key: "v-all", label: L.goTo(L.allTasks), icon: Icon.list, section: "commands", run: () => setView({ kind: "all" }) },
+      { key: "v-needs", label: L.goTo(L.needsYou), icon: Icon.at, section: "commands", run: () => setView({ kind: "needs" }) },
+      { key: "v-running", label: L.goTo(L.runningView), icon: Icon.bolt, section: "commands", run: () => setView({ kind: "running" }) },
+      { key: "v-activity", label: L.goTo(L.activity), icon: Icon.pulse, section: "commands", run: () => setView({ kind: "activity" }) },
+      {
+        key: "theme",
+        label: L.switchTheme(L.theme[resolvedTheme === "dark" ? "light" : "dark"]),
+        icon: resolvedTheme === "dark" ? Icon.sun : Icon.moon,
+        section: "commands",
+        run: () => setTheme(resolvedTheme === "dark" ? "light" : "dark"),
+      },
+      { key: "lang", label: L.switchLanguage, icon: Icon.globe, section: "commands", run: () => setLang(lang === "es" ? "en" : "es") },
+    ];
+    if (current) {
+      for (const s of STATUSES)
+        if (s !== current.status)
+          cmds.push({
+            key: `mv-${s}`,
+            label: `#${current.id} · ${L.moveTo(L.status[s])}`,
+            icon: <StatusIcon s={s} />,
+            section: "commands",
+            run: () => guard(api.updateTask(current.id, { status: s })),
+          });
+      for (const n of agentNames)
+        if (n !== current.assignee)
+          cmds.push({
+            key: `as-${n}`,
+            label: `#${current.id} · ${L.assignToAgent(n)}`,
+            icon: <Avatar name={n} size={16} />,
+            section: "commands",
+            run: () => guard(api.updateTask(current.id, { assignee: n })),
+          });
+    }
+    const tasks: Command[] = b.tasks.map((t) => ({
+      key: `t-${t.id}`,
+      label: `${t.title}`,
+      hint: `#${t.id}`,
+      icon: <StatusIcon s={t.status} />,
+      section: "tasks",
+      run: () => onOpen(t.id),
+    }));
+    return [...cmds, ...tasks];
+  }, [L, b.runner, b.tasks, current, agentNames, lang, resolvedTheme, onNew, onOpen, setView, setTheme, setLang, guard]);
+
+  const results = useMemo(() => {
+    const s = q.trim().toLowerCase();
+    if (!s) return [...all.filter((c) => c.section === "commands").slice(0, 8), ...all.filter((c) => c.section === "tasks").slice(0, 6)];
+    return all.filter((c) => c.label.toLowerCase().includes(s) || c.hint?.toLowerCase() === s || (s.startsWith("#") && c.hint === s)).slice(0, 14);
+  }, [all, q]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new query starts from the first result
+  useEffect(() => setSel(0), [q]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: sel is the trigger, the DOM holds the row
+  useEffect(() => {
+    list.current?.querySelector(".pal-item.on")?.scrollIntoView({ block: "nearest" });
+  }, [sel]);
+
+  const pick = (c?: Command) => {
+    if (!c) return;
+    onClose();
+    c.run();
+  };
+
+  let lastSection = "";
+  return (
+    <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="palette">
+        <div className="pal-input">
+          {Icon.search}
+          <input
+            // biome-ignore lint/a11y/noAutofocus: the palette exists to be typed into
+            autoFocus
+            placeholder={L.searchOrCommand}
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowDown") e.preventDefault(), setSel((i) => Math.min(results.length - 1, i + 1));
+              else if (e.key === "ArrowUp") e.preventDefault(), setSel((i) => Math.max(0, i - 1));
+              else if (e.key === "Enter") e.preventDefault(), pick(results[sel]);
+              else if (e.key === "Escape") onClose();
+            }}
+          />
+          <Kbd>esc</Kbd>
+        </div>
+        <div className="pal-list" ref={list}>
+          {results.length === 0 && <div className="pal-empty">{L.noResults}</div>}
+          {results.map((c, i) => {
+            const head = c.section !== lastSection ? (c.section === "commands" ? L.commands : L.tasks) : null;
+            lastSection = c.section;
+            return (
+              <div key={c.key}>
+                {head && <div className="pal-section">{head}</div>}
+                <button type="button" className={`pal-item ${i === sel ? "on" : ""}`} onMouseMove={() => setSel(i)} onClick={() => pick(c)}>
+                  <span className="pal-icon">{c.icon}</span>
+                  <span className="pal-label">{c.label}</span>
+                  {c.hint && <span className="pal-hint">{c.hint}</span>}
+                  {i === sel && <span className="pal-enter">{Icon.enter}</span>}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      </div>
     </div>
   );
 }
@@ -1260,20 +1735,27 @@ function NewTask({
   });
   const open = tasks.filter((t) => t.status !== "done");
 
-  const submit = (e: React.FormEvent) => {
-    e.preventDefault();
+  const submit = (e?: React.FormEvent) => {
+    e?.preventDefault();
     if (!f.title.trim()) return;
     if (f.workdir) localStorage.setItem("lastWorkdir", f.workdir);
     guard(api.createTask({ ...f, assignee: f.assignee || null, workdir: f.workdir.trim() || null }).then(onCreated));
   };
 
-  const who = f.assignee || null;
   return (
-    <div className="modal-bg" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <form className="modal" onSubmit={submit} onKeyDown={(e) => e.key === "Escape" && onClose()}>
+    <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <form
+        className="modal"
+        onSubmit={submit}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") onClose();
+          if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) submit();
+        }}
+      >
         <div className="modal-head">
-          <h2>{f.parent_id ? L.newSubtaskOf(f.parent_id) : L.newTask}</h2>
-          <button type="button" className="icon" onClick={onClose}>
+          <span className="modal-crumb">{f.parent_id ? L.newSubtaskOf(f.parent_id) : L.newTask}</span>
+          <span className="grow" />
+          <button type="button" className="icon-btn" onClick={onClose} aria-label={L.close}>
             {Icon.close}
           </button>
         </div>
@@ -1285,83 +1767,108 @@ function NewTask({
           value={f.title}
           onChange={(e) => setF({ ...f, title: e.target.value })}
         />
-        <textarea rows={6} placeholder={L.descLong} value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} />
+        <textarea rows={5} placeholder={L.descLong} value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} />
 
-        <div className="assign">
-          <span className="label">{L.assignTo}</span>
-          <div className="chips">
-            <button type="button" className={`chip-btn ${!who ? "on" : ""}`} onClick={() => setF({ ...f, assignee: "" })}>
-              <span className="unassigned" /> {L.plannerDecides}
-            </button>
-            {agentNames.map((n) => (
-              <button
-                type="button"
-                key={n}
-                className={`chip-btn ${who === n ? "on" : ""}`}
-                onClick={() => setF({ ...f, assignee: n })}
-                style={{ ["--c" as string]: agentColor(n) }}
-              >
-                <Avatar name={n} size={18} /> {n}
-              </button>
-            ))}
-          </div>
+        <div className="modal-chips">
+          <Menu
+            className="chip-menu"
+            trigger={
+              <>
+                <StatusIcon s={f.status} /> {L.status[f.status]}
+              </>
+            }
+            items={STATUSES.map((s) => ({
+              key: s,
+              label: L.status[s],
+              icon: <StatusIcon s={s} />,
+              active: f.status === s,
+              onSelect: () => setF({ ...f, status: s }),
+            }))}
+          />
+          <Menu
+            className="chip-menu"
+            trigger={
+              <>
+                {f.assignee ? <Avatar name={f.assignee} size={16} /> : <span className="avatar empty small" />} {f.assignee || L.plannerDecides}
+              </>
+            }
+            items={[
+              {
+                key: "",
+                label: L.plannerDecides,
+                icon: <span className="avatar empty" />,
+                active: !f.assignee,
+                onSelect: () => setF({ ...f, assignee: "" }),
+              },
+              ...agentNames.map((n) => ({
+                key: n,
+                label: n,
+                icon: <Avatar name={n} size={18} />,
+                active: f.assignee === n,
+                onSelect: () => setF({ ...f, assignee: n }),
+              })),
+            ]}
+          />
+          <Menu
+            className="chip-menu"
+            trigger={
+              <>
+                <PriorityIcon p={f.priority} /> {L.priorityOpt(f.priority)}
+              </>
+            }
+            items={[0, 1, 2, 3].map((p) => ({
+              key: String(p),
+              label: L.priorityOpt(p),
+              icon: <PriorityIcon p={p} />,
+              active: f.priority === p,
+              onSelect: () => setF({ ...f, priority: p }),
+            }))}
+          />
         </div>
 
-        <div className="grid">
-          <label>
-            <span className="label">{L.column}</span>
-            <select value={f.status} onChange={(e) => setF({ ...f, status: e.target.value as Status })}>
-              {STATUSES.map((s) => (
-                <option key={s} value={s}>
-                  {L.status[s]}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            <span className="label">{L.priority}</span>
-            <select value={f.priority} onChange={(e) => setF({ ...f, priority: Number(e.target.value) })}>
-              {[0, 1, 2, 3].map((p) => (
-                <option key={p} value={p}>
-                  {L.priorityOpt(p)}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-
-        <label>
+        <label className="field">
           <span className="label">{L.workdir}</span>
-          <div className="input-icon">
+          <span className="input-icon">
             {Icon.folder}
             <input className="mono" placeholder="~/own_stuff/my-repo" value={f.workdir} onChange={(e) => setF({ ...f, workdir: e.target.value })} />
-          </div>
+          </span>
           <span className="hint">{L.workdirHint}</span>
         </label>
 
         {open.length > 0 && (
-          <label>
+          <div className="field">
             <span className="label">{L.dependsOn}</span>
-            <select
-              multiple
-              value={f.depends_on.map(String)}
-              onChange={(e) => setF({ ...f, depends_on: [...e.target.selectedOptions].map((o) => Number(o.value)) })}
-            >
-              {open.map((t) => (
-                <option key={t.id} value={t.id}>
-                  #{t.id} {t.title}
-                </option>
-              ))}
-            </select>
+            <div className="dep-picker">
+              {open.map((t) => {
+                const on = f.depends_on.includes(t.id);
+                return (
+                  <button
+                    type="button"
+                    key={t.id}
+                    className={`dep-opt ${on ? "on" : ""}`}
+                    onClick={() => setF({ ...f, depends_on: on ? f.depends_on.filter((d) => d !== t.id) : [...f.depends_on, t.id] })}
+                  >
+                    <span className="check">{on ? "✓" : ""}</span>
+                    <StatusIcon s={t.status} size={12} />
+                    <span className="mono muted">#{t.id}</span>
+                    <span className="ellipsis">{t.title}</span>
+                  </button>
+                );
+              })}
+            </div>
             <span className="hint">{L.dependsHint}</span>
-          </label>
+          </div>
         )}
 
-        <div className="row end">
-          <button type="button" className="ghost" onClick={onClose}>
+        <div className="modal-foot">
+          <span className="hint">
+            <Kbd>⌘↵</Kbd>
+          </span>
+          <span className="grow" />
+          <button type="button" className="btn ghost" onClick={onClose}>
             {L.cancel}
           </button>
-          <button className="primary" disabled={!f.title.trim()}>
+          <button type="submit" className="btn primary" disabled={!f.title.trim()}>
             {L.createTask}
           </button>
         </div>
