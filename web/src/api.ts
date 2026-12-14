@@ -1,24 +1,6 @@
 export const STATUSES = ["backlog", "todo", "in_progress", "review", "blocked", "done"] as const;
 export type Status = (typeof STATUSES)[number];
 
-export const STATUS_LABEL: Record<Status, string> = {
-  backlog: "Backlog",
-  todo: "Por hacer",
-  in_progress: "En curso",
-  review: "Revisión",
-  blocked: "Bloqueada",
-  done: "Hecha",
-};
-
-export const STATUS_HINT: Record<Status, string> = {
-  backlog: "Ideas aún sin preparar",
-  todo: "Listas para que un agente las coja",
-  in_progress: "Un agente está trabajando",
-  review: "Esperando al reviewer",
-  blocked: "Necesitan algo (a menudo, a ti)",
-  done: "Terminadas y aprobadas",
-};
-
 const AGENT_COLORS: Record<string, string> = {
   planner: "#a78bfa",
   dev: "#60a5fa",

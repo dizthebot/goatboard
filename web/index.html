@@ -5,6 +5,16 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Agent Board</title>
+    <script>
+      // apply the saved/system theme before first paint (no flash)
+      (function () {
+        var t = localStorage.getItem("theme");
+        if (t !== "light" && t !== "dark") t = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+        document.documentElement.dataset.theme = t;
+        var l = localStorage.getItem("lang");
+        document.documentElement.lang = l === "es" || l === "en" ? l : navigator.language.toLowerCase().startsWith("es") ? "es" : "en";
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>
