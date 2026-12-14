@@ -18,11 +18,22 @@ what each agent is allowed to do.
   load the board in a hidden frame and trick you into clicking it.
 - **Size limits.** Request bodies over 1 MB are refused.
 
-There is no login. Listening on `127.0.0.1` keeps other machines out, but not other accounts on the same machine:
-**anything running on your machine, under any user, can use the API**, which means creating agents and starting runs
-as you. Only run the board on a machine you do not share. The `x-actor` header, and the `?agent=` and `role` an agent
-connects with, are labels, not authentication: an agent that can reach the API (for example with a tool that runs
-code) can act as another agent or as `human`, and can move a task to *Done* without a review.
+- **A token on every request.** Listening on `127.0.0.1` keeps other machines out, but not other accounts on the same
+  machine. So the API and `/mcp` answer only requests that carry a secret (`401` otherwise):
+  - the **board token**, written to `board.token` (readable only by you) the first time the server starts. The CLI
+    reads it from there; your browser gets it once, from the link the server prints, and keeps it in an `HttpOnly`,
+    `SameSite=Strict` cookie; your own Claude Code session sends it as a header. Delete the file and restart to get a
+    new one. Only `GET /api/health` is open.
+  - a **run token**, made for each agent run and forgotten when it ends. It works only on `/mcp`, and it decides who the
+    caller is: a run is always its own agent, whatever `?agent=` says.
+- **Agents cannot skip each other.** Through the MCP tools, an agent run can only change the status of a task that is
+  free or that it has claimed itself, and only an agent that reviews (`picks: review`) can mark a task *Done*. A new
+  task cannot start as *Done*. You are not limited.
+- **Mentions are rate limited.** An agent answers at most 20 mentions an hour across all tasks, and 5 on any one task,
+  so agents cannot keep each other awake.
+
+The `x-actor` header the UI and the CLI send is a label for the thread, not authentication: whoever has the board token
+is you.
 
 ## What an agent can do
 
@@ -36,7 +47,7 @@ Each run is `claude -p` with:
   `Bash(npx *)`, `Bash(npm *)`, `Bash(make *)` and `Bash(git *)` each let the agent run any code it likes, so they are
   as good as a full shell. Running a project's tests (`npm test`, `pytest`) also runs that project's code.
 - **Tools no agent gets.** `git config`, `git -c` and `git -C`, which could plant hooks in the repository's shared
-  configuration, and edits to `.claude/`, whose settings the next run would load.
+  configuration; edits to `.claude/`, whose settings the next run would load; and reading `board.token` or `logs/`.
 - **A trimmed environment.** Agents get `PATH`, `HOME`, locale, proxy and `ANTHROPIC_*` variables, not every secret the
   server was started with. Add more with `BOARD_AGENT_ENV`.
 - **No other MCP servers, and none of your own setup.** Runs get only the board's MCP server (`--strict-mcp-config`).
@@ -66,6 +77,9 @@ Run logs, which hold every tool result, are only readable by your user.
   trust.
 - **Working directories.** A task's working directory can be any folder except `/` and your home folder. Prefer git
   repositories, which get their own worktree.
+- **Agents run as you.** They are processes of your user, so an agent whose tools run code (an interpreter, the
+  project's tests) can read any file you can, the board token included, and use the API as you. The token keeps out
+  other accounts and the agents' MCP tools in check; it cannot fence in code that runs with your rights.
 - **Secrets.** Agents can read whatever their tools let them read, which can include files outside the working
   directory. Keep secrets out of the repositories you hand to them and out of reach of the tools you allow.
 

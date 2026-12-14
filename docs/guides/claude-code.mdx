@@ -11,11 +11,16 @@ too: to create and organise tasks in plain language, or to claim tasks and work 
 With the server running:
 
 ```bash
-claude mcp add --transport http board "http://127.0.0.1:7777/mcp?agent=me"
+claude mcp add --transport http board "http://127.0.0.1:7777/mcp?agent=me" \
+  --header "Authorization: Bearer $(cat board.token)"
 ```
 
-The `agent` parameter is the name you act under on the board. Add `&role=<role>` to claim tasks assigned to a role; it
-defaults to the name. Without `agent` the name is `anonymous`.
+Run it from the board's folder: `board.token` is the board's key, written there when the server first starts. The
+`agent` parameter is the name you act under on the board. Add `&role=<role>` to claim tasks assigned to a role; it
+defaults to the name. Without `agent` the name is `me`.
+
+With the board token you act as the person: the limits the board puts on agent runs (only reviewers mark tasks done,
+only the agent holding a claim changes its status) do not apply to you.
 
 <Warning>
   Use a name that is not one of the configured agents, such as `me`. The board does not stop two clients from using

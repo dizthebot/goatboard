@@ -635,6 +635,12 @@ export function getRun(id: number) {
   return db.prepare("SELECT * FROM runs WHERE id = ?").get(id) as unknown as Run | undefined;
 }
 
+/** How many runs of one kind an agent started since a time (ms). */
+export function countRuns(agent: string, kind: Run["kind"], since: number): number {
+  const row = db.prepare("SELECT COUNT(*) AS n FROM runs WHERE agent = ? AND kind = ? AND started_at > ?").get(agent, kind, since) as { n: number };
+  return row.n;
+}
+
 export function listRuns(filter: { task_id?: number; status?: string } = {}) {
   const where: string[] = [];
   const args: (string | number)[] = [];

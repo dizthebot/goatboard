@@ -222,6 +222,9 @@ const es = {
   saved: "Guardado",
   pausedBanner: (n: number) =>
     `Los agentes están en pausa: ${n === 1 ? "1 tarea espera" : `${n} tareas esperan`} y no se lanzará ninguno hasta que los actives.`,
+  signedOutTitle: "Este navegador no ha iniciado sesión",
+  signedOutBody: "El board solo acepta a quien tiene su token. Abre el enlace que el servidor muestra al arrancar, o genéralo con:",
+  signedOutRetry: "Ya lo he abierto",
 };
 
 type Dict = typeof es;
@@ -429,6 +432,9 @@ const en: Dict = {
   confirmDeleteAgent: (n) => `Delete the agent ${n}? Its file in agents/ is removed.`,
   saved: "Saved",
   pausedBanner: (n) => `Agents are paused: ${n === 1 ? "1 task is" : `${n} tasks are`} waiting, and none will start until you turn them on.`,
+  signedOutTitle: "This browser is not signed in",
+  signedOutBody: "The board only lets in whoever has its token. Open the link the server prints when it starts, or get it with:",
+  signedOutRetry: "I have opened it",
 };
 
 const DICTS: Record<Lang, Dict> = { es, en };

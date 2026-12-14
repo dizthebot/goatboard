@@ -2292,3 +2292,26 @@ code {
     display: none;
   }
 }
+
+/* ============================================================ signed out */
+.signed-out {
+  max-width: 520px;
+  margin: 18vh auto 0;
+  padding: 0 24px;
+  color: var(--text);
+}
+.signed-out h1 {
+  font-size: 20px;
+  margin: 0 0 8px;
+}
+.signed-out p {
+  color: var(--text-2);
+  line-height: 1.5;
+}
+.signed-out pre {
+  background: var(--code);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 10px 12px;
+  margin: 12px 0 20px;
+}

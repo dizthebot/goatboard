@@ -271,3 +271,19 @@ function expireLeases() {
   db.prepare("UPDATE tasks SET lease_until = 1 WHERE claimed_by IS NOT NULL").run();
   db.close();
 }
+
+describe("runs", () => {
+  test("countRuns counts one agent's runs of one kind since a time", () => {
+    const t = board.createTask({ title: "count me" });
+    const before = Date.now() - 1;
+    const run = (agent: string, kind: "work" | "mention") =>
+      board.createRun({ task_id: t.id, agent, kind, workdir: "/tmp", log_path: "/tmp/x.jsonl", session_id: "s" });
+    run("counter", "mention");
+    run("counter", "mention");
+    run("counter", "work");
+    run("other", "mention");
+    assert.equal(board.countRuns("counter", "mention", before), 2);
+    assert.equal(board.countRuns("counter", "work", before), 1);
+    assert.equal(board.countRuns("counter", "mention", Date.now() + 1000), 0);
+  });
+});

@@ -1,9 +1,10 @@
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { chmodSync, createWriteStream, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, createWriteStream, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { AGENTS_DIR, type AgentConfig, loadAgents, TOOL_PATTERN } from "./agents.ts";
+import { issueRunToken, revokeRunToken, TOKEN_FILE } from "./auth.ts";
 import * as board from "./db.ts";
 
 const ROOT = resolve(import.meta.dirname, "..");
@@ -11,6 +12,8 @@ const LOG_DIR = join(ROOT, "logs");
 const WORKTREES = join(ROOT, ".worktrees");
 const WORKSPACES = join(ROOT, "workspaces");
 const MAX_MENTION_RUNS = 5;
+/** Mention runs one agent may have in an hour, across all tasks: agents cannot keep each other awake. */
+export const MAX_MENTION_RUNS_PER_HOUR = 20;
 /** How long a run gets to stop after SIGTERM before it is killed. */
 const KILL_GRACE_MS = 5_000;
 
@@ -19,7 +22,16 @@ const KILL_GRACE_MS = 5_000;
  * fsmonitor or aliases that run commands, in the repository's shared config; `.claude/` holds the
  * settings (hooks, permissions) that the next run in the same worktree would load.
  */
-const DENIED_TOOLS = ["Bash(git config*)", "Bash(git -c*)", "Bash(git -C*)", "Edit(.claude/**)", "Write(.claude/**)"];
+const DENIED_TOOLS = [
+  "Bash(git config*)",
+  "Bash(git -c*)",
+  "Bash(git -C*)",
+  "Edit(.claude/**)",
+  "Write(.claude/**)",
+  // the board token is the person's key to the board; logs hold other runs' tokens and transcripts
+  `Read(/${resolve(TOKEN_FILE)})`,
+  `Read(/${LOG_DIR}/**)`,
+];
 
 /** git for the runner itself: repository hooks and fsmonitor never run with the runner's rights. */
 const git = (args: string[], opts: Parameters<typeof execFileSync>[2] = { stdio: "ignore" }) =>
@@ -131,6 +143,9 @@ let lastBudgetWarn = 0;
 
 export const getAgents = () => (agents = loadAgents(AGENTS_DIR));
 export const liveRuns = () => [...live.values()].map((l) => l.run);
+const lastMentionWarn = new Map<string, number>();
+/** Mention runs this agent started in the last hour, on any task. */
+export const mentionRunsLastHour = (agent: string) => board.countRuns(agent, "mention", Date.now() - 60 * 60_000);
 const busy = (name: string) => [...live.values()].some((l) => l.agent.name === name);
 
 // ---------- log parsing (stream-json → readable lines) ----------
@@ -283,8 +298,7 @@ ${typeNotes(kind, (board.getTask(taskId) as board.Task).type)}`;
 You have already claimed task #${taskId} (it is in_progress and assigned to you).
 Do the work. Post brief progress comments with board.comment when useful.
 When you finish, call board.update_task on #${taskId} with the right status and a note:
-- "review" when the work is done and should be reviewed,
-- "done" only if nothing needs review (e.g. pure planning),
+- "review" when the work is done (a reviewer marks it done),
 - "blocked" if you need input: also comment mentioning @human (or another agent) with a concrete question.
 Never end your turn with the task still in_progress.`;
   if (kind === "review")
@@ -304,11 +318,12 @@ Do only what the message asks for; do not claim or change the task's status unle
 
 // ---------- launching ----------
 
-function mcpConfigFor(agent: AgentConfig) {
+/** The run's MCP config: the board's URL and a token that makes this run its agent, and nothing else. */
+function mcpConfigFor(runId: number, token: string) {
   ensureLogDir();
-  const file = join(LOG_DIR, `mcp-${agent.name}.json`);
-  const url = `http://127.0.0.1:${port}/mcp?agent=${encodeURIComponent(agent.name)}&role=${encodeURIComponent(agent.role)}`;
-  writeFileSync(file, JSON.stringify({ mcpServers: { board: { type: "http", url } } }, null, 2), { mode: 0o600 });
+  const file = join(LOG_DIR, `mcp-run-${runId}.json`);
+  const server = { type: "http", url: `http://127.0.0.1:${port}/mcp`, headers: { Authorization: `Bearer ${token}` } };
+  writeFileSync(file, JSON.stringify({ mcpServers: { board: server } }, null, 2), { mode: 0o600 });
   return file;
 }
 
@@ -326,6 +341,8 @@ function launch(agent: AgentConfig, taskId: number, kind: board.Run["kind"], wak
   ensureLogDir();
   const log_path = join(LOG_DIR, `task-${taskId}-${agent.name}-${Date.now()}.jsonl`);
   const run = board.createRun({ task_id: taskId, agent: agent.name, kind, workdir, log_path, session_id });
+  const token = issueRunToken({ agent: agent.name, role: agent.role, run_id: run.id });
+  const mcpConfig = mcpConfigFor(run.id, token);
 
   const args = [
     "-p",
@@ -336,7 +353,7 @@ function launch(agent: AgentConfig, taskId: number, kind: board.Run["kind"], wak
     "--session-id",
     session_id,
     "--mcp-config",
-    mcpConfigFor(agent),
+    mcpConfig,
     // isolate the agent from the person's own Claude Code setup: only the board's MCP server, no user settings
     // (plugins and hooks enabled there), no skills or slash commands. The repository's own settings still apply.
     "--strict-mcp-config",
@@ -411,6 +428,8 @@ function launch(agent: AgentConfig, taskId: number, kind: board.Run["kind"], wak
     for (const t of l.timers) clearTimeout(t);
     // whatever the run left behind in its process group goes with it
     signalRun(proc, "SIGKILL");
+    revokeRunToken(token);
+    rmSync(mcpConfig, { force: true });
     out.end();
     const status: board.Run["status"] = l.endReason ?? (code === 0 ? "done" : "failed");
     try {
@@ -487,7 +506,17 @@ export function tick() {
 
       // 1) someone mentioned this agent
       const w = board.nextWakeup(agent.name);
-      if (w) {
+      if (w && mentionRunsLastHour(agent.name) >= MAX_MENTION_RUNS_PER_HOUR) {
+        // leave the wakeup for later; say so once an hour, and let the agent take other work meanwhile
+        if (Date.now() - (lastMentionWarn.get(agent.name) ?? 0) > 60 * 60_000) {
+          lastMentionWarn.set(agent.name, Date.now());
+          board.addMessage(
+            w.task_id,
+            "system",
+            `@human ${agent.name} has answered ${MAX_MENTION_RUNS_PER_HOUR} mentions in the last hour; it will answer this one later (rate limit).`,
+          );
+        }
+      } else if (w) {
         board.consumeWakeups(agent.name, w.task_id);
         const prev = board.listRuns({ task_id: w.task_id }).filter((r) => r.agent === agent.name && r.kind === "mention").length;
         if (prev >= MAX_MENTION_RUNS) {

@@ -8,6 +8,8 @@ The UI and the CLI use this API; your scripts can too. All endpoints are under `
 
 ## Conventions
 
+- **Authentication.** Every endpoint except `GET /api/health` needs the board token, from `board.token`, as
+  `Authorization: Bearer <token>` (or the UI's cookie). Without it the answer is `401`.
 - **Who is acting.** Requests that change the board are recorded in the name given in the `x-actor` header, or
   `human` without it. The name appears in the thread and the activity feed, and mentions are not delivered to their
   own author.
@@ -21,6 +23,7 @@ The UI and the CLI use this API; your scripts can too. All endpoints are under `
 
 ```bash
 curl -s -X POST localhost:7777/api/tasks \
+  -H "authorization: Bearer $(cat board.token)" \
   -H 'content-type: application/json' -H 'x-actor: human' \
   -d '{"title": "Fix the login", "assignee": "dev", "priority": 2}'
 ```
@@ -104,5 +107,7 @@ A run has `id`, `task_id`, `agent`, `kind` (`work`, `review` or `mention`), `sta
 
 | Method | Path | |
 |---|---|---|
-| `GET` | `/api/health` | `{ "ok": true }`. |
+| `GET` | `/api/health` | `{ "ok": true }`. Needs no token. |
+| `POST` | `/api/session` | `{ "token": "<board token>" }`. Signs a browser in: sets the `HttpOnly` cookie the UI uses. `401` with a wrong token. Needs no token. |
+| `GET` | `/api/session` | `{ "ok": true }` when the request is signed in, `401` otherwise. |
 | any | `/mcp` | The MCP endpoint for agents. See [MCP tools](/reference/mcp-tools). |

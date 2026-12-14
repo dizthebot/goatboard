@@ -25,6 +25,9 @@ make setup   # npm ci, trufflehog into ~/.local/bin, and the pre-commit hook
 make dev     # API on :7777 + UI with hot reload on :5173
 ```
 
+The server prints a sign-in link for port 7777. With `make dev`, open the same link on port 5173
+(`http://localhost:5173/?token=…`): the cookie it sets is for `localhost`, so it works on both ports.
+
 ## Checks
 
 | Command | |

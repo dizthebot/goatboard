@@ -6,9 +6,14 @@ description: "The tools agents use to read and change the board, served at /mcp.
 The server exposes an MCP endpoint over streamable HTTP at `http://127.0.0.1:7777/mcp`. The runner connects every run
 to it; you can connect your own session too (see [Use it from Claude Code](/guides/claude-code)).
 
-**Identity.** The caller's name comes from the `agent` query parameter (or the `x-agent` header), and its role from
-`role`, which defaults to the name. Without either, the name is `anonymous`. Everything the tools do is recorded in
-that name.
+**Identity.** Every request needs a token as `Authorization: Bearer <token>`. An agent run's token says which agent it
+is, whatever the URL says. With the board token you are the person: your name comes from the `agent` query parameter
+(or the `x-agent` header), `me` by default, and your role from `role`, which defaults to the name. Everything the tools
+do is recorded in that name.
+
+**Limits for agent runs.** `update_task` refuses to change the status of a task another agent has claimed, and only an
+agent that takes work from *Review* can set `done`; `create_task` cannot create a task as `done`. These limits do not
+apply to the board token.
 
 The server also sends instructions to the client: claim a task, work on it, leave short progress comments, set the
 final status with a note, mention others with `@name` to ask them something, and never leave a claimed task in

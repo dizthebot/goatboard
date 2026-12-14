@@ -1,21 +1,26 @@
 #!/usr/bin/env node
+import { existsSync, readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
+import { TOKEN_FILE } from "./auth.ts";
 
 const BASE = process.env.BOARD_URL ?? "http://localhost:7777";
 const AS = process.env.BOARD_AS ?? "human";
+/** The board token the server wrote when it first started; BOARD_TOKEN overrides it. */
+const TOKEN = process.env.BOARD_TOKEN ?? (existsSync(TOKEN_FILE) ? readFileSync(TOKEN_FILE, "utf8").trim() : "");
 
 async function api(method: string, path: string, body?: unknown, as = AS) {
   let res: Response;
   try {
     res = await fetch(BASE + path, {
       method,
-      headers: { "content-type": "application/json", "x-actor": as },
+      headers: { "content-type": "application/json", "x-actor": as, authorization: `Bearer ${TOKEN}` },
       body: body ? JSON.stringify(body) : undefined,
     });
   } catch {
     die(`cannot reach ${BASE} — is the server running? (npm run dev)`);
   }
   if (res.status === 204) return null;
+  if (res.status === 401) die(`not signed in: start the server once so it writes ${TOKEN_FILE}, or set BOARD_TOKEN`);
   const data = await res.json();
   if (!res.ok) die(data.error ?? res.statusText);
   return data;
@@ -51,6 +56,7 @@ const HELP = `board — agent task board CLI
   board rm <id>
   board agents
   board inbox <agent>
+  board url                               the link that signs a browser in to the board
 
 global: --as <name> (default $BOARD_AS or "human"), $BOARD_URL (default ${BASE})`;
 
@@ -165,6 +171,11 @@ switch (cmd) {
   }
   case "inbox": {
     for (const m of await api("GET", `/api/inbox/${args[0] ?? as}`)) console.log(`#${m.task_id} ${m.author}: ${m.body}`);
+    break;
+  }
+  case "url": {
+    if (!TOKEN) die(`no board token yet: start the server once so it writes ${TOKEN_FILE}`);
+    console.log(`${BASE}/?token=${TOKEN}`);
     break;
   }
   default:

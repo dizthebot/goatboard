@@ -10,6 +10,8 @@ description: "Environment variables, settings, and the files GoatBoard creates."
 | `PORT` | server | `7777` | Port to listen on. The server always binds to `127.0.0.1`. |
 | `BOARD_DB` | server | `board.db` | Path of the SQLite database, relative to the directory you start the server from. |
 | `BOARD_AGENT_ENV` | runner | empty | Comma-separated names of extra environment variables passed to agents. Agents get only a small set by default; see [Agent files](/reference/agent-files#the-command-a-run-uses). |
+| `BOARD_TOKEN_FILE` | server, CLI | `board.token` in the board's folder | Where the board token is kept. |
+| `BOARD_TOKEN` | server, CLI | the file's contents | Use this board token instead of the file. |
 | `BOARD_URL` | CLI | `http://localhost:7777` | Where the CLI finds the server. |
 | `BOARD_AS` | CLI | `human` | The name the CLI acts under. |
 
@@ -37,7 +39,8 @@ Everything GoatBoard creates at run time is ignored by git.
 | `board.db` (and `-wal`, `-shm`) | Tasks, threads, runs, events and settings. Delete it to start from an empty board. |
 | `agents/*.md` | The agents. These are part of the repository. |
 | `logs/task-<id>-<agent>-<time>.jsonl` | Each run's full output. |
-| `logs/mcp-<agent>.json` | The MCP configuration given to each agent's runs. |
+| `logs/mcp-run-<id>.json` | The MCP configuration of a run, with its run token. Deleted when the run ends. |
+| `board.token` | The board token, readable only by you. Delete it and restart the server to get a new one. |
 | `.worktrees/<repo>-task-<N>` | Git worktrees for tasks on repositories. |
 | `workspaces/task-<N>` | Scratch folders for tasks without a working directory. |
 | `web/dist/` | The built UI, created by `npm run build` or `npm start`. |

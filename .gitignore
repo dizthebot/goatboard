@@ -5,3 +5,4 @@ board.db*
 .worktrees/
 workspaces/
 logs/
+board.token

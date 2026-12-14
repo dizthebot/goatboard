@@ -2,6 +2,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { z } from "zod";
 import { AGENTS_DIR, type AgentState, agentSummaries, loadAgents } from "./agents.ts";
+import type { Caller } from "./auth.ts";
 import * as board from "./db.ts";
 
 const ok = (data: unknown) => ({ content: [{ type: "text" as const, text: typeof data === "string" ? data : JSON.stringify(data, null, 2) }] });
@@ -19,8 +20,24 @@ const wrap =
 const status = z.enum(board.STATUSES);
 const type = z.enum(board.TASK_TYPES);
 
-/** One MCP server per request (stateless); the agent's identity comes from the URL. */
-function buildServer(agent: string, role: string) {
+/** Whether an agent may approve work: only agents that take it from the Review column. */
+const isReviewer = (agent: string) => loadAgents(AGENTS_DIR).some((a) => a.name === agent && a.picks === "review");
+
+/**
+ * What an agent run may do to a task's status, on top of the board's own rules:
+ * - a task another agent has claimed is theirs until they let it go;
+ * - only a reviewer may mark a task done, so work cannot skip review.
+ * The person, through the UI, the CLI or their own Claude Code session, is not limited.
+ */
+export function checkStatusChange(task: Pick<board.Task, "id" | "claimed_by">, status: board.Status | undefined, agent: string, reviewer: boolean) {
+  if (!status) return;
+  if (task.claimed_by && task.claimed_by !== agent)
+    throw new board.BoardError(`task ${task.id} is claimed by ${task.claimed_by}; only they can change its status`, 409);
+  if (status === "done" && !reviewer) throw new board.BoardError(`only a reviewer can mark task ${task.id} done: set it to "review" instead`, 403);
+}
+
+/** One MCP server per request (stateless). `trusted` is the person; otherwise an agent run, held to checkStatusChange. */
+function buildServer(agent: string, role: string, trusted: boolean) {
   const s = new McpServer(
     { name: "agent-board", version: "0.1.0" },
     {
@@ -93,7 +110,10 @@ Never leave a task you claimed in in_progress when you stop.`,
         note: z.string().optional().describe("why: recorded in the thread"),
       },
     },
-    wrap(({ id, note, ...patch }: { id: number; note?: string } & board.TaskPatch) => board.updateTask(id, patch, agent, note)),
+    wrap(({ id, note, ...patch }: { id: number; note?: string } & board.TaskPatch) => {
+      if (!trusted) checkStatusChange(board.getTask(id), patch.status, agent, isReviewer(agent));
+      return board.updateTask(id, patch, agent, note);
+    }),
   );
 
   s.registerTool(
@@ -122,6 +142,7 @@ Never leave a task you claimed in in_progress when you stop.`,
       },
     },
     wrap((a: board.NewTask) => {
+      if (!trusted && a.status === "done") throw new board.BoardError("a new task cannot start as done", 403);
       // subtasks inherit the parent's working directory
       const workdir = a.parent_id ? board.getTask(a.parent_id).workdir : null;
       return board.createTask({ ...a, workdir: a.workdir ?? workdir }, agent);
@@ -155,11 +176,22 @@ Never leave a task you claimed in in_progress when you stop.`,
   return s;
 }
 
-export async function handleMcp(req: Request): Promise<Response> {
-  const url = new URL(req.url);
-  const agent = url.searchParams.get("agent") ?? req.headers.get("x-agent") ?? "anonymous";
-  const role = url.searchParams.get("role") ?? agent;
-  const server = buildServer(agent, role);
+/**
+ * An agent run is who its run token says, whatever the URL claims. The person may name themselves
+ * with ?agent= and ?role= (e.g. to work next to the agents from their own Claude Code session).
+ */
+export async function handleMcp(req: Request, caller: Caller): Promise<Response> {
+  let agent: string;
+  let role: string;
+  if (caller.kind === "run") {
+    agent = caller.agent;
+    role = caller.role;
+  } else {
+    const url = new URL(req.url);
+    agent = url.searchParams.get("agent") ?? req.headers.get("x-agent") ?? "me";
+    role = url.searchParams.get("role") ?? agent;
+  }
+  const server = buildServer(agent, role, caller.kind === "owner");
   const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
   await server.connect(transport);
   return transport.handleRequest(req);

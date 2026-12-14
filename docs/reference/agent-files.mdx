@@ -80,18 +80,20 @@ For each run, the runner starts this in the task's working directory:
 claude -p "<prompt for this task and kind of run>" \
   --output-format stream-json --verbose \
   --session-id <new uuid> \
-  --mcp-config logs/mcp-<name>.json --strict-mcp-config \
+  --mcp-config logs/mcp-run-<run id>.json --strict-mcp-config \
   --setting-sources project,local --disable-slash-commands \
   --permission-mode <permission_mode> \
   --allowedTools mcp__board <allowed_tools...> \
   --disallowedTools "Bash(git config*)" "Bash(git -c*)" "Bash(git -C*)" "Edit(.claude/**)" "Write(.claude/**)" \
+    "Read(//<board>/board.token)" "Read(//<board>/logs/**)" \
   --append-system-prompt "<body>" \
   --model <model> \
   --max-budget-usd <max_budget_usd>
 ```
 
-The last three are only added when set. `logs/mcp-<name>.json` points the run at
-`http://127.0.0.1:<port>/mcp?agent=<name>&role=<role>`, and `--strict-mcp-config` keeps any other MCP server out.
+The last three are only added when set. `logs/mcp-run-<run id>.json` points the run at `http://127.0.0.1:<port>/mcp`
+with a token made for that run: the board knows the run is this agent, with this role, from the token alone. The token
+stops working and the file is deleted when the run ends. `--strict-mcp-config` keeps any other MCP server out.
 `--setting-sources project,local` skips your user settings, with the plugins and hooks enabled there, and
 `--disable-slash-commands` turns off skills and slash commands. Settings in the repository the agent works on still
 apply. An agent without a `model` uses Claude Code's default model, not the one in your user settings.

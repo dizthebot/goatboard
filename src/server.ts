@@ -6,11 +6,13 @@ import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { streamSSE } from "hono/streaming";
 import { AGENTS_DIR, deleteAgent, saveAgent } from "./agents.ts";
+import { type Caller, COOKIE, identify, loadBoardToken, sameSecret, secretOf, TOKEN_FILE } from "./auth.ts";
 import * as board from "./db.ts";
 import { handleMcp } from "./mcp.ts";
 import * as runner from "./runner.ts";
 
-const app = new Hono();
+const app = new Hono<{ Variables: { caller: Caller } }>();
+const BOARD_TOKEN = loadBoardToken();
 const LOCAL_HOSTS = ["localhost", "127.0.0.1", "[::1]"];
 
 app.onError((err, c) => {
@@ -59,6 +61,30 @@ const limit = bodyLimit({ maxSize: MAX_BODY, onError: (c) => c.json({ error: `re
 app.use("/api/*", limit);
 app.use("/mcp", limit);
 
+// Every API and MCP request needs a secret (see auth.ts): other accounts on this machine can reach
+// 127.0.0.1 too. Only the health check (used by CI) and the UI's sign-in are open.
+app.use("*", async (c, next) => {
+  const path = c.req.path;
+  const open = path === "/api/health" || (path === "/api/session" && c.req.method === "POST");
+  if (!(path.startsWith("/api/") || path === "/mcp") || open) return next();
+  const caller = identify(secretOf(c.req.raw.headers), BOARD_TOKEN);
+  // run tokens are for the board's MCP tools only, not for the REST API
+  if (!caller || (caller.kind === "run" && path !== "/mcp"))
+    return c.json({ error: `unauthorized: send the board token (in ${TOKEN_FILE}) as "Authorization: Bearer <token>"` }, 401);
+  c.set("caller", caller);
+  await next();
+});
+
+/** The UI signs in once with the link the server prints; the token then lives in an HttpOnly cookie. */
+app.post("/api/session", async (c) => {
+  const { token } = await c.req.json<{ token?: unknown }>().catch(() => ({ token: undefined }));
+  if (typeof token !== "string" || !sameSecret(token, BOARD_TOKEN)) return c.json({ error: "wrong token" }, 401);
+  c.header("Set-Cookie", `${COOKIE}=${encodeURIComponent(BOARD_TOKEN)}; Path=/; HttpOnly; SameSite=Strict`);
+  return c.json({ ok: true });
+});
+// whether this browser is signed in (the middleware already answered 401 if not)
+app.get("/api/session", (c) => c.json({ ok: true }));
+
 const actor = (c: { req: { header: (k: string) => string | undefined } }) => c.req.header("x-actor") ?? "human";
 const id = (s: string) => {
   const n = Number(s);
@@ -67,7 +93,7 @@ const id = (s: string) => {
 };
 
 // ---------- MCP (agents) ----------
-app.all("/mcp", (c) => handleMcp(c.req.raw));
+app.all("/mcp", (c) => handleMcp(c.req.raw, c.get("caller")));
 
 // ---------- board ----------
 app.get("/api/health", (c) => c.json({ ok: true }));
@@ -230,5 +256,6 @@ if (existsSync(dist)) {
 const port = Number(process.env.PORT ?? 7777);
 serve({ fetch: app.fetch, port, hostname: "127.0.0.1" }, () => {
   console.log(`agent-board on http://localhost:${port}`);
+  console.log(`Open http://localhost:${port}/?token=${BOARD_TOKEN} to sign the browser in (once per browser).`);
   runner.startRunner(port);
 });

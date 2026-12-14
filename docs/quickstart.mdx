@@ -26,8 +26,9 @@ description: "Install GoatBoard, open the board and let the agents finish their 
     ```bash
     npm start
     ```
-    This builds the UI and serves everything on [http://localhost:7777](http://localhost:7777). The server listens on
-    `127.0.0.1` only.
+    This builds the UI and serves everything on port 7777. The server listens on `127.0.0.1` only, and prints a link
+    such as `http://localhost:7777/?token=…`: open it to sign your browser in. You only need it once per browser;
+    `npm run board -- url` prints it again.
   </Step>
   <Step title="Create a task">
     Press <kbd>C</kbd> (or **New task**), write what needs doing and, if the agents should work on a repository, its
