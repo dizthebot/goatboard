@@ -2145,7 +2145,7 @@ function AgentEditor({ name, onClose, onSaved, guard }: { name: string | null; o
             <span className="label">{L.allowedTools}</span>
             <div className="tools">
               {f.allowed_tools.map((t) => (
-                <span key={t} className="tool">
+                <span key={t} className="tool-chip">
                   <span className="mono">{t}</span>
                   <button type="button" aria-label="×" onClick={() => set({ allowed_tools: f.allowed_tools.filter((x) => x !== t) })}>
                     {Icon.close}

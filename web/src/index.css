@@ -2141,7 +2141,7 @@ code {
   border-radius: 9px;
   background: var(--surface);
 }
-.tool {
+.tool-chip {
   display: inline-flex;
   align-items: center;
   gap: 2px;
@@ -2152,7 +2152,7 @@ code {
   font-size: 12px;
   color: var(--text);
 }
-.tool button {
+.tool-chip button {
   display: grid;
   place-items: center;
   width: 18px;
@@ -2160,11 +2160,11 @@ code {
   border-radius: 4px;
   color: var(--muted);
 }
-.tool button:hover {
+.tool-chip button:hover {
   background: var(--hover);
   color: var(--text);
 }
-.tool button svg {
+.tool-chip button svg {
   width: 10px;
   height: 10px;
 }
