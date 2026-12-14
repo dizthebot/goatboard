@@ -14,7 +14,7 @@ description: Reviews finished work in the Review column: approves it or sends it
 picks: review
 model: sonnet
 permission_mode: default
-allowed_tools: Read, Grep, Glob, Bash(git *), Bash(npm test*), Bash(npm run *), Bash(npx *), Bash(ls *), Bash(cat *), Bash(pytest *), Bash(go test *)
+allowed_tools: Read, Grep, Glob, Bash(git *), Bash(npm test*), Bash(npm run *), Bash(npx *), Bash(ls *), Bash(cat *), Bash(pytest *), Bash(go test *), Bash(python3 *), Bash(node *), Bash(make *)
 timeout_min: 15
 max_budget_usd: 1
 max_attempts: 2
@@ -79,6 +79,7 @@ claude -p "<prompt for this task and kind of run>" \
   --output-format stream-json --verbose \
   --session-id <new uuid> \
   --mcp-config logs/mcp-<name>.json --strict-mcp-config \
+  --setting-sources project,local --disable-slash-commands \
   --permission-mode <permission_mode> \
   --allowedTools mcp__board <allowed_tools...> \
   --append-system-prompt "<body>" \
@@ -88,5 +89,8 @@ claude -p "<prompt for this task and kind of run>" \
 
 The last three are only added when set. `logs/mcp-<name>.json` points the run at
 `http://127.0.0.1:<port>/mcp?agent=<name>&role=<role>`, and `--strict-mcp-config` keeps any other MCP server out.
+`--setting-sources project,local` skips your user settings, with the plugins and hooks enabled there, and
+`--disable-slash-commands` turns off skills and slash commands. Settings in the repository the agent works on still
+apply. An agent without a `model` uses Claude Code's default model, not the one in your user settings.
 `CLAUDECODE` and every `CLAUDE_CODE_*` variable are removed from the environment, so a board started from inside a
 Claude Code session launches clean runs.

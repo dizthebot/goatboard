@@ -5,7 +5,7 @@ description: Reviews finished work in the Review column: approves it or sends it
 picks: review
 model: sonnet
 permission_mode: default
-allowed_tools: Read, Grep, Glob, Bash(git *), Bash(npm test*), Bash(npm run *), Bash(npx *), Bash(ls *), Bash(cat *), Bash(pytest *), Bash(go test *)
+allowed_tools: Read, Grep, Glob, Bash(git *), Bash(npm test*), Bash(npm run *), Bash(npx *), Bash(ls *), Bash(cat *), Bash(pytest *), Bash(go test *), Bash(python3 *), Bash(node *), Bash(make *)
 timeout_min: 15
 max_budget_usd: 1
 max_attempts: 2

@@ -27,7 +27,10 @@ Each run is `claude -p` with:
   approve it.
 - **The agent's allowed tools**, plus the board's own MCP tools. Narrow `Bash(...)` rules (such as `Bash(npm test*)`)
   are much safer than broad ones.
-- **No other MCP servers.** Runs get only the board, through `--strict-mcp-config`.
+- **No other MCP servers, and none of your own setup.** Runs get only the board's MCP server (`--strict-mcp-config`).
+  They skip your user settings (`--setting-sources project,local`), so plugins and hooks you enabled for yourself are
+  not loaded, and they have no skills or slash commands (`--disable-slash-commands`). The settings of the repository
+  being worked on still apply, as do plugins managed by your organization.
 - **A working directory**: a dedicated git worktree when the task is on a repository. Agents are told to stay inside
   it; what actually limits them is the permission mode and the tools.
 

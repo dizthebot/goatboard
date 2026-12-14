@@ -169,6 +169,7 @@ function typeNotes(kind: board.Run["kind"], type: board.TaskType) {
 function buildPrompt(kind: board.Run["kind"], agent: AgentConfig, taskId: number, workdir: string, wakeMsg?: board.Message) {
   const common = `You are agent "${agent.name}" (role: ${agent.role}) on a shared task board, reachable through the "board" MCP tools.
 Your working directory is ${workdir}. Only modify files inside it.
+Run one command per Bash call: a command chained with ;, && or | needs every part to be allowed, or it is denied.
 
 ${describe(taskId)}
 ${typeNotes(kind, (board.getTask(taskId) as board.Task).type)}`;
@@ -231,7 +232,12 @@ function launch(agent: AgentConfig, taskId: number, kind: board.Run["kind"], wak
     session_id,
     "--mcp-config",
     mcpConfigFor(agent),
+    // isolate the agent from the person's own Claude Code setup: only the board's MCP server, no user settings
+    // (plugins and hooks enabled there), no skills or slash commands. The repository's own settings still apply.
     "--strict-mcp-config",
+    "--setting-sources",
+    "project,local",
+    "--disable-slash-commands",
     "--permission-mode",
     agent.permission_mode,
     "--allowedTools",
