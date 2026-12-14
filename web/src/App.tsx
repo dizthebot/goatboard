@@ -1072,12 +1072,12 @@ function Row({
     <div className={`row ${selected ? "sel" : ""} ${t.status}`} data-row={t.id} onClick={() => onOpen(t.id)}>
       <StatusMenu t={t} guard={guard} />
       <span className="row-id">#{t.id}</span>
-      {t.type !== "task" && (
-        <span className="row-type" title={L.taskType[t.type]}>
-          <TypeIcon type={t.type} />
-        </span>
-      )}
       <span className="row-title">
+        {t.type !== "task" && (
+          <span className="row-type" title={L.taskType[t.type]}>
+            <TypeIcon type={t.type} />
+          </span>
+        )}
         <span className="title-text">{t.title}</span>
         {parent && (
           <span className="row-parent" title={parent.title}>
@@ -1424,7 +1424,6 @@ function TaskDetailView({
                 key: ty,
                 label: L.taskType[ty],
                 icon: <TypeIcon type={ty} />,
-                hint: L.typeHint[ty],
                 active: t.type === ty,
                 onSelect: () => ty !== t.type && save({ type: ty }),
               }))}
@@ -2307,7 +2306,6 @@ function NewTask({
               key: ty,
               label: L.taskType[ty],
               icon: <TypeIcon type={ty} />,
-              hint: L.typeHint[ty],
               active: f.type === ty,
               onSelect: () => setF({ ...f, type: ty }),
             }))}

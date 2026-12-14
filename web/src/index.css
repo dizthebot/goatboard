@@ -1003,7 +1003,6 @@ code {
 .row-type {
   flex: none;
   display: inline-flex;
-  margin-right: -2px;
 }
 .type-icon {
   flex: none;

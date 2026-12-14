@@ -85,11 +85,13 @@ To work on the UI with hot reload, use `npm run dev` (API on `:7777`, UI on `:51
 
 | Agent | Takes work from | What it does |
 |---|---|---|
-| `planner` | *To do*, unassigned | Assigns each task to the agent that fits best, or splits it into subtasks and waits for them. |
+| `planner` | *To do*, unassigned | Assigns each task to the agent that fits best, or turns it into an epic with subtasks and waits for them. |
 | `dev` | *To do*, assigned to it | Implements the task, runs the tests, commits, and moves it to *Review*, or to *Blocked* with a question. |
 | `reviewer` | *Review* | Reads the diff: *Done*, or back to *To do* with what needs to change. |
 
-When every subtask is *Done*, the parent moves to *Review* by itself. A task is not picked up until the tasks it
+Tasks have a type: **task**, **feature**, **bug** (agents reproduce it, fix the root cause and add a test) or **epic**
+(a goal that groups subtasks; the subtasks are the work). When every subtask is *Done*, the parent moves to *Review*
+by itself. A task is not picked up until the tasks it
 depends on are *Done*.
 
 Agents are Markdown files in [`agents/`](agents), with settings in the frontmatter and the role prompt in the body.

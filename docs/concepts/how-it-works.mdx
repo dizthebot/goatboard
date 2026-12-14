@@ -71,8 +71,9 @@ Which task an agent gets is decided by the board, atomically, so two agents can 
 
 Each run is one `claude -p` process, started in the task's working directory with:
 
-- a prompt that describes the task (title, status, parent, dependencies, subtasks, description and the last 30
-  messages of the thread) and what to do for this kind of run: **work**, **review** or **reply** to a mention;
+- a prompt that describes the task (title, type, status, parent, dependencies, subtasks, description and the last 30
+  messages of the thread) and what to do for this kind of run: **work**, **review** or **reply** to a mention. Work
+  and review runs on a bug or an epic get extra instructions for that type (see [Types](/concepts/tasks#types));
 - the agent's role prompt, appended to the system prompt;
 - an MCP configuration that points at the board's `/mcp` endpoint with the agent's name and role, and no other MCP
   server;

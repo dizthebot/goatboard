@@ -36,12 +36,12 @@ start them.
 ## Task list
 
 Tasks are grouped by status: *In progress*, *Blocked*, *Review*, *To do*, *Backlog*, *Done*. Each row shows the
-status, the number, the title, its parent or its subtask progress, who has claimed it or is running on it, a
+status, the number, the type icon (except for plain tasks), the title, its parent or its subtask progress, who has claimed it or is running on it, a
 *needs you* tag, the priority, the assignee and how long ago it changed.
 
-- **Filter** narrows the list by title, by `#number`, by assignee or by the agent working on it.
+- **Filter** narrows the list by title, by `#number`, by type (`bug`, `epic`…), by assignee or by the agent working on it.
 - **Hide done** hides the *Done* group. The choice is remembered.
-- **New task** (or <kbd>C</kbd>) creates a task: title, description, column, assignee (or *Planner decides*),
+- **New task** (or <kbd>C</kbd>) creates a task: title, description, type, column, assignee (or *Planner decides*),
   priority, working directory and dependencies.
 
 ## Task panel
@@ -52,10 +52,11 @@ Click a task to open it on the right:
   <img src="/images/task-detail.png" alt="A task with its runs and the reviewer's log expanded" />
 </Frame>
 
-- **Properties**: status, assignee and priority can be changed from their menus. The panel also shows who has claimed
+- **Properties**: status, type, assignee and priority can be changed from their menus. The panel also shows who has claimed
   the task and until when, the working directory, dependencies and who created it.
 - The **pencil** edits the title, description and working directory; the **bin** deletes the task and its subtasks.
-- **Subtasks**, with **Add** to create one.
+- **Subtasks**, with **Add** to create one. On an epic, a line under the heading reminds you that its subtasks are the
+  work.
 - **Runs**: every agent run on this task, with its kind (work, review or reply), status, duration and cost. Expand
   one to read its log; a running one streams live and has a **Stop** button.
 - **Conversation**: the thread, and a box to comment. <kbd>⌘</kbd>+<kbd>Enter</kbd> sends.
@@ -65,7 +66,7 @@ Click a task to open it on the right:
 <kbd>⌘</kbd>+<kbd>K</kbd> (<kbd>Ctrl</kbd>+<kbd>K</kbd> on Linux and Windows) opens the palette. Type to search tasks
 by title or `#number`, or run a command:
 
-- create a task, start or pause the agents, go to a view;
+- create a task, or directly a bug, feature or epic; start or pause the agents; go to a view;
 - create an agent or edit any configured agent;
 - switch the theme or the language;
 - with a task open: move it to another status or assign it to an agent.

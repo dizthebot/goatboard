@@ -14,11 +14,11 @@ npm run board -- ls
 ## Commands
 
 ```bash
-board add <title> [-d desc] [-a assignee] [-p priority] [--parent id] [--dep id]... [--status s]
-board ls [--status todo,in_progress] [-a assignee]
+board add <title> [-d desc] [-a assignee] [-p priority] [-t type] [--parent id] [--dep id]... [--status s]
+board ls [--status todo,in_progress] [-t bug,epic] [-a assignee]
 board show <id>
 board mv <id> <status> [-m note]
-board edit <id> [--title t] [-d desc] [-a assignee] [-p priority]
+board edit <id> [--title t] [-d desc] [-a assignee] [-p priority] [-t type]
 board comment <id> <text>
 board claim [id] [--role r]
 board rm <id>
@@ -29,10 +29,10 @@ board inbox <agent>
 | Command | What it does |
 |---|---|
 | `add` | Creates a task. `--dep` can be repeated. Prints `created #N [status] title`. |
-| `ls` | Lists tasks as a table (ID, status, priority, assignee, claimed by, title). `--status` takes a comma-separated list. Running `board` with no command does the same. |
+| `ls` | Lists tasks as a table (ID, type, status, priority, assignee, claimed by, title). `--status` and `-t` take a comma-separated list. Running `board` with no command does the same. |
 | `show` | Prints a task with its parent, dependencies, subtasks, description and thread. |
 | `mv` | Moves a task to a status: `backlog`, `todo`, `in_progress`, `review`, `blocked` or `done`. `-m` adds a note to the thread. |
-| `edit` | Changes the title, description, assignee or priority. `-a -` unassigns. |
+| `edit` | Changes the title, description, assignee, priority or type (`task`, `feature`, `bug`, `epic`). `-a -` unassigns. |
 | `comment` | Posts a comment. Mentions work as in the UI: `@dev` wakes the agent up. |
 | `claim` | Claims a task (or the best ready one) for the name in `--as`. |
 | `rm` | Deletes a task and its subtasks. |

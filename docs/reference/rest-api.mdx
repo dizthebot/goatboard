@@ -29,7 +29,7 @@ curl -s -X POST localhost:7777/api/tasks \
 
 | Method | Path | |
 |---|---|---|
-| `GET` | `/api/tasks` | List tasks, highest priority first, then oldest. Query: `status` (comma-separated), `assignee`, `parent` (id). |
+| `GET` | `/api/tasks` | List tasks, highest priority first, then oldest. Query: `status` and `type` (comma-separated), `assignee`, `parent` (id). |
 | `POST` | `/api/tasks` | Create a task. Answers `201` with the task. |
 | `GET` | `/api/tasks/:id` | A task with `depends_on` (ids), `subtasks` and `messages`. |
 | `PATCH` | `/api/tasks/:id` | Change a task. |
@@ -43,14 +43,15 @@ curl -s -X POST localhost:7777/api/tasks \
 <ResponseField name="title" type="string" required>The task's title.</ResponseField>
 <ResponseField name="description" type="string">Defaults to empty.</ResponseField>
 <ResponseField name="status" type="string">`backlog`, `todo`, `in_progress`, `review`, `blocked` or `done`. Defaults to `todo`.</ResponseField>
+<ResponseField name="type" type="string">`task`, `feature`, `bug` or `epic`. Defaults to `task`.</ResponseField>
 <ResponseField name="assignee" type="string | null">An agent name or role.</ResponseField>
 <ResponseField name="priority" type="integer">Defaults to 0. Higher goes first.</ResponseField>
 <ResponseField name="parent_id" type="integer">Makes it a subtask.</ResponseField>
 <ResponseField name="workdir" type="string | null">Working directory.</ResponseField>
 <ResponseField name="depends_on" type="integer[]">Ids that must be done first.</ResponseField>
 
-**`PATCH /api/tasks/:id`** accepts `title`, `description`, `status`, `assignee`, `priority` and `workdir`, plus an
-optional `note`. A status change is written to the thread with the note; a note without a status change is written as
+**`PATCH /api/tasks/:id`** accepts `title`, `description`, `status`, `type`, `assignee`, `priority` and `workdir`, plus an
+optional `note`. A type change is written to the thread. A status change is written to the thread with the note; a note without a status change is written as
 a comment. Moving a task to any status other than `in_progress` releases its claim.
 
 **`POST /api/claim`** body, all optional:
