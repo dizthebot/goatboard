@@ -5,6 +5,9 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { after, describe, test } from "node:test";
 
+// git sets GIT_* variables while a hook runs (the pre-commit hook runs these tests). With GIT_DIR set, the
+// `git init` below would reinitialize the repository being committed to, as a bare one: drop them all first.
+for (const k of Object.keys(process.env)) if (k.startsWith("GIT_")) delete process.env[k];
 // runner.ts imports db.ts, which opens its database on import.
 const dir = mkdtempSync(join(tmpdir(), "goatboard-test-"));
 process.env.BOARD_DB = join(dir, "board.db");
