@@ -12,11 +12,12 @@ what each agent is allowed to do.
 - **Host check.** Requests whose `Host` header is not `localhost`, `127.0.0.1` or `[::1]` are refused. This blocks DNS
   rebinding, where a web page tries to reach a local server through a domain that points at `127.0.0.1`.
 - **Writes only from local pages.** Requests that change something are refused when they carry an `Origin` that is not
-  local, and `/api/` writes must be `application/json`. A page you visit cannot change the board, create agents or
+  local, and `/api/` and `/mcp` writes must be `application/json`. A page you visit cannot change the board, create agents or
   start the runner with a cross-site form.
 - **No framing.** Every response carries `X-Frame-Options: DENY` and `frame-ancestors 'none'`, so another site cannot
   load the board in a hidden frame and trick you into clicking it.
-- **Size limits.** Request bodies over 1 MB are refused.
+- **Size limits.** Request bodies over 1 MB are refused, except scanner reports (`/api/findings/import`), which may
+  be up to 32 MB.
 
 - **A token on every request.** Listening on `127.0.0.1` keeps other machines out, but not other accounts on the same
   machine. So the API and `/mcp` answer only requests that carry a secret (`401` otherwise):
@@ -26,9 +27,15 @@ what each agent is allowed to do.
     new one. Only `GET /api/health` is open.
   - a **run token**, made for each agent run and forgotten when it ends. It works only on `/mcp`, and it decides who the
     caller is: a run is always its own agent, whatever `?agent=` says.
-- **Agents cannot skip each other.** Through the MCP tools, an agent run can only change the status of a task that is
-  free or that it has claimed itself, and only an agent that reviews (`picks: review`) can mark a task *Done*. A new
-  task cannot start as *Done*. You are not limited.
+- **Agents cannot skip each other.** Through the MCP tools, an agent run:
+  - changes only tasks it claimed, created or is assigned to; it can comment on any;
+  - never changes the status of a task another agent has claimed;
+  - never moves a task out of *Backlog*: that is your triage (scanner findings wait there for it);
+  - marks a task *Done* only if it reviews (`picks: review`) and claimed that task in *Review*, so work cannot skip
+    review by going through *Blocked* or *To do*;
+  - cannot create a task in *Review* or *Done*.
+
+  Its errors say what the board refused and why, never internal details. You are not limited.
 - **Mentions are rate limited.** An agent answers at most 20 mentions an hour across all tasks, and 5 on any one task,
   so agents cannot keep each other awake.
 
@@ -47,8 +54,13 @@ A Claude Code run is `claude -p` with:
   `Bash(npx *)`, `Bash(npm *)`, `Bash(make *)` and `Bash(git *)` each let the agent run any code it likes, so they are
   as good as a full shell. Running a project's tests (`npm test`, `pytest`) also runs that project's code.
 - **Tools no agent gets.** `git config`, `git -c` and `git -C`, which could plant hooks in the repository's shared
-  configuration; `git push`, `git merge` and `gh`, since pushing and merging go through the board (see below); edits to
-  `.claude/`, whose settings the next run would load; and reading `board.token` or `logs/`.
+  configuration, and any git command with `--output`, which writes a file of its choosing; `git push`, `git merge` and
+  `gh`, since pushing and merging go through the board (see below); edits to `.claude/`, whose settings the next run
+  would load; and reading `board.token` or `logs/`.
+- **What a run must not change is checked after it.** Before each run the board takes a copy of the repository's git
+  config, its hooks, the worktree's own config and the worktree's `.claude/` folder. If the run changed any of them,
+  however it got there, the board puts them back, keeps what the run wrote in `logs/run-<id>-tampered/` and tells you
+  in the task. A planted `core.sshCommand` or hook would otherwise run the next time the board, or you, use git.
 - **A trimmed environment.** Agents get `PATH`, `HOME`, locale, proxy and `ANTHROPIC_*` variables (Codex runs also
   `CODEX_*` and `OPENAI_*`), not every secret the server was started with. Add more with `BOARD_AGENT_ENV`.
 - **No other MCP servers, and none of your own setup.** Runs get only the board's MCP server (`--strict-mcp-config`).
@@ -56,7 +68,10 @@ A Claude Code run is `claude -p` with:
   not loaded, and they have no skills or slash commands (`--disable-slash-commands`). The settings of the repository
   being worked on still apply, as do plugins managed by your organization.
 - **A working directory**: a dedicated git worktree when the task is on a repository. Agents are told to stay inside
-  it; what actually limits them is the permission mode and the tools.
+  it; what actually limits them is the permission mode and the tools. The working directory may not be `/` or your home
+  folder, however it is spelled (case, symlinks).
+- **A prompt that quotes, not obeys.** Each message of the task's thread is indented under its author in the prompt,
+  so text in a comment cannot pass for another message, from you or from the board.
 
 No agent can run with `bypassPermissions` or, on Codex, `danger-full-access`. The agent editor checks every value
 before it writes an agent file, and the runner checks files edited by hand the same way when it loads them, skipping
@@ -66,9 +81,15 @@ Each run is its own process group: stopping a run, its timeout, or stopping the 
 Run logs, which hold every tool result, are only readable by your user.
 
 A Codex run is `codex exec` with the agent's sandbox (`read-only` or `workspace-write`), commands never put to
-anyone for approval, the board's MCP server as the only one, and your `~/.codex/config.toml` ignored. Its sandbox
-limits writes and network but not reads, so a Codex agent can read `board.token` and the run logs; set `BOARD_TOKEN`
-and delete the file if that matters to you. See [Codex agents](/guides/codex).
+anyone for approval, the board's MCP server as the only one, and your `~/.codex/config.toml` ignored. Outside its
+worktree, a `workspace-write` sandbox can write only what a commit needs: the worktree's own git folder, the shared
+objects and the `board/` branches, never the repository's config or hooks. Its sandbox limits writes and network but
+not reads, so a Codex agent can read `board.token` and the run logs; set `BOARD_TOKEN` and delete the file if that
+matters to you. Codex runs report no cost, so the daily budget does not limit them: their timeout and the number of
+runs at once do. See [Codex agents](/guides/codex).
+
+Agent files are read from `agents/`. Two files with the same `name` are both skipped: a name is who an agent is for
+claims, mentions and the security gate's keys, so it may not be ambiguous.
 
 ## GitHub
 
@@ -76,18 +97,24 @@ Agents never push, merge or call GitHub. With [Pull requests](/guides/pull-reque
 the board itself pushes a task's `board/task-N` branch and opens its pull request, with your `gh` login:
 
 - **Only that branch**, and never with a force push.
-- **Never a branch that changes `.github/workflows/` or `.github/actions/`.** A workflow on a pushed branch runs with
-  the repository's secrets, so an agent that edits one could read them. You push those yourself after reading them.
-- **Your GitHub credentials stay with the board.** Runs do not get `GH_TOKEN` or `GITHUB_TOKEN`, and their git
-  commands run without your repository's hooks.
+- **Never a branch that changes `.github/workflows/` or `.github/actions/`**, whatever the file names (git's quoting of
+  unusual names is not a way around it), nor one that adds a symlink or submodule under `.github/`. A workflow on a
+  pushed branch runs with the repository's secrets, so an agent that edits one could read them. You push those
+  yourself after reading them.
+- **Exactly the commit it checked.** The board settles the branch's commit once, checks what it changes, and pushes
+  that commit, whatever lands on the branch meanwhile.
+- **Only its own pull request.** A pull request from a fork with the same branch name is never taken for the board's.
+- **Your GitHub credentials stay with the board.** Runs do not get `GH_TOKEN` or `GITHUB_TOKEN`. The board's own git
+  commands run without your repository's hooks; an agent's `git commit` does run them, like yours.
 
 With **Ask me** or **Auto**, agents with `can_merge: true` can also ask the board to merge. The board decides, and
 an agent cannot talk its way past it:
 
 - **Separate hands.** Only an agent that claimed the task for review, and did no work on it, may ask. Whoever wrote
   the code does not merge it.
-- **Only the reviewed commit.** The board records the commit at the time of the request and merges exactly that one
-  (`--match-head-commit`). Anything pushed later needs another review.
+- **Only the reviewed commit.** When a reviewer claims a task, the board notes the branch's commit. If the branch has
+  moved when the reviewer approves or asks to merge (a commit of its own, or another run's), the approval is refused
+  and the task waits for a new review. The board then merges exactly the commit it recorded (`--match-head-commit`).
 - **Checks and protection hold.** It waits for the pull request's checks, sends failures back to the dev, and never
   uses `--admin`, so your branch protection rules apply to its merges like anyone else's.
 - **You choose how much to trust it.** In **Ask me** you approve every merge; in **Auto** the checks are the only
@@ -115,7 +142,20 @@ keep other logs.
 and a secret scanner's report holds the secrets themselves, so the board keeps as little as it can: no secret (a
 secret's fingerprint is an HMAC with a per-board key), no code snippets, HTTP requests or responses, and tokens with a
 recognizable shape redacted from any text. What remains is cleaned, cannot mention anyone, and is marked in the task
-as data rather than instructions.
+as data rather than instructions:
+
+- **Invisible characters go first**, before redaction: zero-width and bidi characters, controls, and the Unicode "tag"
+  characters that can carry text a person cannot see but an agent reads. None of them can split a credential to hide
+  it from redaction.
+- **Links** are kept only when they are plain `http(s)` addresses in printable ASCII, with no user name or password in
+  them.
+- **Bounded work.** Each text is cut before it is scanned, and redaction runs in linear time, so a crafted report or
+  comment cannot stall the board.
+- **The fingerprint key stays inside.** It is never sent as an event, so it is not in the live stream or the
+  [audit log](/guides/audit-and-metrics#audit-log).
+
+The `board` CLI shows control characters in task text as `\x..` escapes, so a title or comment written by an agent
+cannot send escape sequences to your terminal.
 
 Agents fixing a finding are told never to repeat a secret, never to call cloud APIs or change live resources, and
 never to send requests to any host but `localhost`. Like every instruction to an agent, these are a prompt, not a

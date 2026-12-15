@@ -53,7 +53,8 @@ app.use("*", async (c, next) => {
     } catch {}
     if (!LOCAL_HOSTS.includes(host)) return c.text("forbidden origin", 403);
   }
-  if (c.req.path.startsWith("/api/") && !(c.req.header("content-type") ?? "").startsWith("application/json")) {
+  // /mcp too: the MCP SDK refuses other types already, and this does not depend on it
+  if ((c.req.path.startsWith("/api/") || c.req.path === "/mcp") && !(c.req.header("content-type") ?? "").startsWith("application/json")) {
     return c.text("content-type must be application/json", 415);
   }
   await next();

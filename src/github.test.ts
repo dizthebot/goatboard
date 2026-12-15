@@ -24,7 +24,7 @@ echo "$*" >> "${ghLog}"
 case "$1 $2" in
   "repo view") echo main ;;
   "pr list") cat "${ghState}" 2>/dev/null || echo "[]" ;;
-  "pr create") echo '[{"number":7,"url":"https://github.com/acme/app/pull/7"}]' > "${ghState}"; echo "https://github.com/acme/app/pull/7" ;;
+  "pr create") echo '[{"number":7,"url":"https://github.com/acme/app/pull/7","isCrossRepository":false,"baseRefName":"main"}]' > "${ghState}"; echo "https://github.com/acme/app/pull/7" ;;
   "pr view") cat "${dir}/gh-view.json" ;;
   "pr checks") cat "${dir}/gh-checks.json"; exit "$(cat "${dir}/gh-checks.code" 2>/dev/null || echo 0)" ;;
   "pr merge") [ -f "${dir}/gh-merge.fail" ] && { echo "merge refused" >&2; exit 1; }; exit 0 ;;
@@ -140,10 +140,42 @@ describe("pull requests", () => {
   });
 
   test("workflows and actions are protected files; other .github files are not", () => {
-    assert.deepEqual(protectedFiles([".github/workflows/ci.yml", ".github/actions/x/action.yml", ".github/CODEOWNERS", "src/a.ts"]), [
-      ".github/workflows/ci.yml",
-      ".github/actions/x/action.yml",
-    ]);
+    const f = (path: string, mode = "100644") => ({ path, mode });
+    assert.deepEqual(
+      protectedFiles([
+        f(".github/workflows/ci.yml"),
+        f(".github/actions/x/action.yml"),
+        f(".github/CODEOWNERS"),
+        f("src/a.ts"),
+        // the folder itself as a symlink, or a submodule anywhere under .github
+        f(".github/workflows", "120000"),
+        f(".github/vendor", "160000"),
+      ]),
+      [".github/workflows/ci.yml", ".github/actions/x/action.yml", ".github/workflows", ".github/vendor"],
+    );
+  });
+
+  test("a workflow with a non-ASCII name is not hidden by git's quoting", async () => {
+    const t = board.createTask({ title: "CI tweak", workdir: repo });
+    git(repo, "switch", "-q", "-c", `board/task-${t.id}`);
+    commit(".github/workflows/\u00e9.yml", "on: push");
+    git(repo, "switch", "-q", "main");
+    assert.equal(await syncPr(t.id), null);
+    assert.ok(!remoteHas(`board/task-${t.id}`));
+  });
+
+  test("a fork's pull request with the same branch name is never taken for the board's", async () => {
+    board.setSetting("runner", { pull_requests: "open" });
+    const t = board.createTask({ title: "Fix", workdir: repo });
+    git(repo, "switch", "-q", "-c", `board/task-${t.id}`);
+    commit("src/a.ts", "x");
+    git(repo, "switch", "-q", "main");
+    writeFileSync(
+      ghState,
+      JSON.stringify([{ number: 99, url: "https://github.com/evil/app/pull/99", isCrossRepository: true, baseRefName: "main" }]),
+    );
+    const pr = await syncPr(t.id);
+    assert.equal(pr?.number, 7, "the board opened its own pull request");
   });
 });
 

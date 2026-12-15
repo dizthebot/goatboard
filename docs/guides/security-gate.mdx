@@ -19,6 +19,10 @@ one glob per line, matched against each changed path in lowercase. The default l
 | CI | `.github/**`, `**/.gitlab-ci.yml` |
 | Containers and infrastructure | `**/dockerfile*`, `**/docker-compose*.y*ml`, `**/*.tf`, `**/k8s/**`, `**/helm/**` |
 | Dependencies | `**/package.json`, lockfiles, `**/requirements*.txt`, `**/go.mod`, `**/cargo.toml`, `**/pom.xml`… |
+| What agents load | `**/.claude/**`, `**/claude.md`, `**/agents.md`, `**/.mcp.json`, `**/.codex/**`, `**/.devcontainer/**` |
+
+`**` spans any number of folders, hidden ones (`.devcontainer`, `.auth`) included. `*` and `?` stay within one folder,
+and `{a,b}` matches either.
 
 Or with the API: `PATCH /api/runner` with `{ "security_gate": true, "sensitive_paths": [ … ] }`.
 
@@ -27,8 +31,9 @@ Or with the API: `PATCH /api/runner` with `{ "security_gate": true, "sensitive_p
 <Steps>
   <Step title="A task reaches review">
     For a top-level task in a git repository, the board lists the files its `board/task-N` branch changes against
-    the repository's checked-out branch. If any is sensitive, the task is **gated**: a note in the thread lists the
-    files, and the task's details show a **Two keys** row.
+    the repository's checked-out branch, with a file moved away counted as changed too. If any is sensitive, the task
+    is **gated**: a note in the thread lists the files, and the task's details show a **Two keys** row. If the board
+    cannot list the changes, it treats the task as gated.
   </Step>
   <Step title="The first key: the usual review">
     The reviewer reviews as always. When it approves (sets the task to *Done*, or asks to merge it), the board records
@@ -47,6 +52,14 @@ Or with the API: `PATCH /api/runner` with `{ "security_gate": true, "sensitive_p
 
 The same reviewer cannot give both keys. Sending the task back (to *To do*, *Blocked*…) clears both keys: the next
 version needs two new reviews.
+
+**The keys belong to a commit.** Every approval looks again at what the branch changes at that moment, so:
+
+- a commit after the first key takes both keys away, with a note in the thread;
+- a task that never passed through *Review* is still gated when someone approves it (an agent can only mark *Done* a
+  task it claimed in *Review* anyway);
+- a branch that moves while a reviewer is reviewing it makes that reviewer's approval count for nothing: the task waits
+  for a new review.
 
 ## What it does not cover
 

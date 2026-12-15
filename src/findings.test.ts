@@ -433,3 +433,54 @@ describe("audit export", () => {
     assert.throws(() => auditRecords({ since: "yesterday-ish" }), /not a date/);
   });
 });
+
+describe("hostile reports", () => {
+  beforeEach(reset);
+
+  test("redaction takes linear time, even on text built to make it backtrack", () => {
+    const evil = "eyJ-".repeat(250_000); // 1 MB
+    const t = Date.now();
+    f.redact(evil);
+    f.clean(evil);
+    assert.ok(Date.now() - t < 2000, `took ${Date.now() - t} ms`);
+    // and still finds a real one
+    const jwt = `eyJ${"a".repeat(12)}.${"b".repeat(12)}.${"c".repeat(12)}`;
+    assert.equal(f.redact(`token ${jwt} here`), "token [redacted] here");
+  });
+
+  test("an invisible character cannot hide a credential, and Unicode tags do not survive", () => {
+    const split = `${awsKey.slice(0, 4)}​${awsKey.slice(4)}`;
+    assert.ok(!f.clean(`key ${split}`).includes(awsKey.slice(4)));
+    assert.ok(!f.redact(`key ${split}`).includes(awsKey.slice(4)));
+    const tagged = `hello${[..."run rm"].map((c) => String.fromCodePoint(0xe0000 + c.charCodeAt(0))).join("")}`;
+    assert.equal(f.clean(tagged), "hello");
+  });
+
+  test("a severity named after an Object property is just unknown", () => {
+    const report = [{ "template-id": "x", info: { name: "X", severity: "constructor" }, "matched-at": "http://h/" }]
+      .map((x) => JSON.stringify(x))
+      .join("\n");
+    const before = board.listTasks().length;
+    const r = f.importFindings({ report, format: "nuclei", workdir: "/repo/p" });
+    assert.equal(r.created.length, 1);
+    assert.equal(f.getFinding(r.created[0])?.severity, "medium", "what Nuclei gets when the severity is unknown");
+    assert.equal(board.listTasks().length, before + 1, "no orphan task");
+  });
+
+  test("links with credentials, or anything but printable ASCII, are dropped", () => {
+    // built at run time, like the other secrets here, so the repository's secret scanning has nothing to find
+    const userinfo = ["u", `hunter${2}`].join(":");
+    const rule = { id: "r1", shortDescription: { text: "R" }, helpUri: `https://${userinfo}@example.com/x` };
+    const [id] = f.importFindings({
+      report: sarif([{ ruleId: "r1", message: { text: "m" }, locations: [loc("a.js", 1)] }], [rule]),
+      workdir: "/repo/l",
+    }).created;
+    assert.ok(!board.getTask(id).description.includes("hunter2"));
+  });
+
+  test("the fingerprint key never shows up in the board's events", () => {
+    f.importFindings({ report: codeql, workdir: "/repo/k" });
+    const leaked = board.db.prepare("SELECT count(*) AS n FROM events WHERE payload LIKE '%findings_key%'").get() as { n: number };
+    assert.equal(leaked.n, 0);
+  });
+});

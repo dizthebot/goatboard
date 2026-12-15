@@ -4,6 +4,17 @@ import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { TOKEN_FILE } from "./auth.ts";
 
+/**
+ * Task titles, descriptions and comments may come from agents: printed as they are, an escape sequence in one could
+ * rewrite the terminal's screen or clipboard. Every line the CLI prints shows control characters as \x.. instead
+ * (line breaks and tabs stay). The audit log is JSON, which escapes them already.
+ */
+// biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what this shows
+const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g;
+const terminalSafe = (s: string) => s.replace(CONTROL, (c) => `\\x${c.charCodeAt(0).toString(16).padStart(2, "0")}`);
+const print = console.log;
+console.log = (...args: unknown[]) => print(...args.map((a) => (typeof a === "string" ? terminalSafe(a) : a)));
+
 const BASE = process.env.BOARD_URL ?? "http://localhost:7777";
 const AS = process.env.BOARD_AS ?? "human";
 /** The board token the server wrote when it first started; BOARD_TOKEN overrides it. */

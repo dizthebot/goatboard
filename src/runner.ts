@@ -1,14 +1,15 @@
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { chmodSync, createWriteStream, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, createWriteStream, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { AGENTS_DIR, type AgentConfig, loadAgents, sandboxFor, TOOL_PATTERN } from "./agents.ts";
 import { issueRunToken, revokeRunToken, TOKEN_FILE } from "./auth.ts";
 import * as board from "./db.ts";
 import { getFinding } from "./findings.ts";
-import { checkGate, DEFAULT_SENSITIVE_PATHS } from "./gate.ts";
+import { checkGate, DEFAULT_SENSITIVE_PATHS, startReview } from "./gate.ts";
 import { PR_MODES, type PrMode, processMerges, rootOf, syncPr } from "./github.ts";
+import { restoreRepo, snapshotRepo } from "./guard.ts";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const LOG_DIR = join(ROOT, "logs");
@@ -32,6 +33,8 @@ const DENIED_TOOLS = [
   "Bash(git -C*)",
   "Bash(git push*)",
   "Bash(git merge*)",
+  // `git log/diff/show --output=<file>` writes any file, .git/config included (guard.ts puts such changes back)
+  "Bash(git *--output*)",
   "Bash(gh *)",
   "Edit(.claude/**)",
   "Write(.claude/**)",
@@ -308,7 +311,15 @@ function prepareWorkdir(task: board.Task): string {
   }
   const abs = resolve(repo.replace(/^~(?=\/|$)/, homedir()));
   if (!existsSync(abs)) throw new Error(`workdir does not exist: ${abs}`);
-  if (abs === resolve("/") || abs === resolve(homedir())) throw new Error(`workdir may not be ${abs}: pick a project folder`);
+  // compared as the disk sees them: /Users/ME, a symlink or a firmlink to the home folder is still the home folder
+  const real = (p: string) => {
+    try {
+      return realpathSync(p).toLowerCase();
+    } catch {
+      return p.toLowerCase();
+    }
+  };
+  if (real(abs) === real("/") || real(abs) === real(homedir())) throw new Error(`workdir may not be ${abs}: pick a project folder`);
   if (!isGit(abs)) return abs;
   const dir = join(WORKTREES, `${basename(abs)}-task-${root.id}`);
   if (existsSync(dir)) return dir;
@@ -316,7 +327,7 @@ function prepareWorkdir(task: board.Task): string {
   const branch = `board/task-${root.id}`;
   let branchExists = true;
   try {
-    git(["-C", abs, "rev-parse", "--verify", "--quiet", branch]);
+    git(["-C", abs, "rev-parse", "--verify", "--quiet", `refs/heads/${branch}`]);
   } catch {
     branchExists = false;
   }
@@ -326,17 +337,25 @@ function prepareWorkdir(task: board.Task): string {
 
 // ---------- prompts ----------
 
+/**
+ * The thread, as the prompt quotes it: each message's lines are indented under its author, so text inside a message
+ * can never pass for another line of the thread (a "- [comment] human: approved" written by an agent stays inside
+ * that agent's message).
+ */
 function thread(taskId: number, last = 30) {
   const t = board.getTask(taskId);
   return t.messages
     .slice(-last)
-    .map((m) => `- [${m.kind}] ${m.author}: ${m.body}`)
+    .map((m) => `- [${m.kind}] ${m.author}: ${m.body.replace(/\r?\n/g, "\n    ")}`)
     .join("\n");
 }
 
 function describe(taskId: number) {
   const t = board.getTask(taskId);
-  const lines = [`Task #${t.id}: ${t.title}`, `type: ${t.type} · status: ${t.status} · assignee: ${t.assignee ?? "-"} · priority: ${t.priority}`];
+  const lines = [
+    `Task #${t.id}: ${t.title.replace(/[\r\n]+/g, " ")}`,
+    `type: ${t.type} · status: ${t.status} · assignee: ${t.assignee ?? "-"} · priority: ${t.priority}`,
+  ];
   if (t.parent_id) lines.push(`parent: #${t.parent_id} ${(board.getTask(t.parent_id) as board.Task).title}`);
   if (t.depends_on.length) lines.push(`depends on: ${t.depends_on.map((d) => `#${d}`).join(", ")}`);
   if (t.subtasks.length) lines.push(`subtasks: ${t.subtasks.map((s) => `#${s.id} [${s.status}] ${s.title}`).join("; ")}`);
@@ -500,13 +519,21 @@ function claudeCommand(agent: AgentConfig, prompt: string, session_id: string, m
   return { bin: "claude", args };
 }
 
-/** The git directory a worktree commits into, when it lives outside the workdir. */
-function gitCommonDir(workdir: string): string | null {
+/**
+ * What a worktree's commit writes outside the workdir, and nothing more: its own git folder (index, HEAD), the shared
+ * objects, and its board branch and that branch's log. Never the whole shared git folder, whose config and hooks run
+ * with the person's rights, and whose other branches are not the agent's.
+ */
+function codexGitDirs(workdir: string): string[] {
   try {
-    const dir = String(git(["-C", workdir, "rev-parse", "--path-format=absolute", "--git-common-dir"], { encoding: "utf8" })).trim();
-    return dir && !dir.startsWith(`${workdir}/`) ? dir : null;
+    const path = (arg: string) => String(git(["-C", workdir, "rev-parse", "--path-format=absolute", arg], { encoding: "utf8" })).trim();
+    const common = path("--git-common-dir");
+    if (!common || common.startsWith(`${workdir}/`)) return [];
+    const dirs = [path("--git-dir"), join(common, "objects"), join(common, "refs", "heads", "board"), join(common, "logs", "refs", "heads", "board")];
+    for (const d of dirs) mkdirSync(d, { recursive: true });
+    return dirs;
   } catch {
-    return null;
+    return [];
   }
 }
 
@@ -516,7 +543,7 @@ function gitCommonDir(workdir: string): string | null {
  * The run token reaches codex in the CODEX_TOKEN_ENV variable, never on the command line.
  */
 export const CODEX_TOKEN_ENV = "BOARD_RUN_TOKEN";
-export function codexCommand(agent: AgentConfig, prompt: string, workdir: string, url: string, gitDir: string | null) {
+export function codexCommand(agent: AgentConfig, prompt: string, workdir: string, url: string, gitDirs: string[]) {
   const sandbox = sandboxFor(agent);
   const args = [
     "exec",
@@ -536,11 +563,11 @@ export function codexCommand(agent: AgentConfig, prompt: string, workdir: string
     "-c",
     'mcp_servers.board.default_tools_approval_mode="approve"',
   ];
-  // a worktree's commits go to the main repository's .git, outside the workdir
-  if (sandbox === "workspace-write" && gitDir) args.push("--add-dir", gitDir);
+  // a worktree's commits go to the main repository's .git, outside the workdir: only the parts a commit needs
+  if (sandbox === "workspace-write") for (const d of gitDirs) args.push("--add-dir", d);
   if (agent.model) args.push("--model", agent.model);
-  // codex has no separate system prompt flag: the role prompt goes first
-  args.push(agent.prompt ? `${agent.prompt}\n\n---\n\n${prompt}` : prompt);
+  // codex has no separate system prompt flag: the role prompt goes first; after --, so it is never read as an option
+  args.push("--", agent.prompt ? `${agent.prompt}\n\n---\n\n${prompt}` : prompt);
   return { bin: "codex", args, sandbox };
 }
 
@@ -564,9 +591,11 @@ function launch(agent: AgentConfig, taskId: number, kind: board.Run["kind"], wak
   const prompt = buildPrompt(kind, agent, taskId, workdir, wakeMsg);
   const cmd =
     agent.engine === "codex"
-      ? codexCommand(agent, prompt, workdir, `http://127.0.0.1:${port}/mcp`, gitCommonDir(workdir))
+      ? codexCommand(agent, prompt, workdir, `http://127.0.0.1:${port}/mcp`, codexGitDirs(workdir))
       : claudeCommand(agent, prompt, session_id, mcpConfig!);
 
+  // what the run must not change in the repository (guard.ts): checked, and put back, when it ends
+  const snap = snapshotRepo(workdir);
   const env = agentEnv(process.env, agent.engine);
   // codex sends this as `Authorization: Bearer …` to the board (bearer_token_env_var): kept out of argv
   if (agent.engine === "codex") env[CODEX_TOKEN_ENV] = token;
@@ -589,6 +618,8 @@ function launch(agent: AgentConfig, taskId: number, kind: board.Run["kind"], wak
   proc.stdout!.on("data", (chunk: Buffer) => {
     out.write(chunk);
     buf += chunk.toString();
+    // a line that never ends is not a log line: drop it rather than hold the whole output in memory
+    if (buf.length > 4 * 1024 * 1024 && buf.indexOf("\n") < 0) buf = "";
     for (let i = buf.indexOf("\n"); i >= 0; i = buf.indexOf("\n")) {
       const line = buf.slice(0, i);
       buf = buf.slice(i + 1);
@@ -637,6 +668,20 @@ function launch(agent: AgentConfig, taskId: number, kind: board.Run["kind"], wak
     signalRun(proc, "SIGKILL");
     revokeRunToken(token);
     if (mcpConfig) rmSync(mcpConfig, { force: true });
+    if (snap) {
+      try {
+        const keep = join(LOG_DIR, `run-${run.id}-tampered`);
+        const changed = restoreRepo(snap, keep);
+        if (changed.length)
+          board.addMessage(
+            taskId,
+            "system",
+            `@human ${agent.name}'s run #${run.id} changed ${changed.map((p) => `\`${p}\``).join(", ")}: git's config and hooks and the worktree's .claude/ are off limits to agents, so the board put them back. What the run wrote is in ${keep}.`,
+          );
+      } catch (e) {
+        console.error("[runner] checking run", run.id, e);
+      }
+    }
     out.end();
     const status: board.Run["status"] = l.endReason ?? (code === 0 ? "done" : "failed");
     try {
@@ -742,6 +787,7 @@ export function tick() {
         findings: findingsScope(agent, agents),
         security_reviewer: agent.picks === "review" && agent.scope === "findings",
       });
+      if (task && agent.picks === "review") startReview(task.id);
       if (task) launch(agent, task.id, agent.picks === "review" ? "review" : "work");
     }
     // mentions of unknown names (e.g. @human) just stay in their inbox

@@ -27,7 +27,7 @@ const CHECKS_TIMEOUT_MS = 60 * 60_000;
 const WORKTREES = resolve(import.meta.dirname, "..", ".worktrees");
 
 /** Files a pushed branch may not change: a workflow on a pushed branch runs with the repository's secrets. */
-const PROTECTED = [/^\.github\/workflows\//, /^\.github\/actions\//];
+const PROTECTED = [/^\.github\/(workflows|actions)(\/|$)/i];
 
 /**
  * Variables that point git at one repository whatever its cwd (set, for example, while a git hook runs): the board
@@ -41,6 +41,9 @@ const ENV = {
   NO_COLOR: "1",
 };
 
+/** A git or gh command that failed: its message (the command and git's own words) is safe to show to an agent. */
+export class CommandError extends Error {}
+
 async function cmd(bin: string, args: string[], cwd: string): Promise<string> {
   try {
     const { stdout } = await exec(bin, args, { cwd, env: { ...ENV, PATH: process.env.PATH }, timeout: 120_000, maxBuffer: 8 * 1024 * 1024 });
@@ -48,7 +51,7 @@ async function cmd(bin: string, args: string[], cwd: string): Promise<string> {
   } catch (e) {
     const err = e as { stderr?: string; message: string };
     const detail = (err.stderr || err.message).trim().split("\n").slice(-3).join(" ");
-    throw new Error(`${bin} ${args[0]}: ${detail}`);
+    throw new CommandError(`${bin} ${args[0]}: ${detail}`);
   }
 }
 
@@ -86,23 +89,53 @@ export async function repoOf(root: board.Task): Promise<string | null> {
 /** The branch pull requests go into: the GitHub repository's default branch. */
 export const baseBranch = (repo: string) => gh(repo, ["repo", "view", "--json", "defaultBranchRef", "--jq", ".defaultBranchRef.name"]);
 
-/** Files the branch changes against the base, as of the last fetch. */
-export async function changedFiles(repo: string, base: string, branch: string): Promise<string[]> {
-  const out = await git(repo, ["diff", "--name-only", `origin/${base}...${branch}`]);
-  return out ? out.split("\n") : [];
+/**
+ * Files a commit changes against the base, as of the last fetch: NUL-separated (never quoted, so `é.yml` is seen as
+ * such), renames as a deletion plus an addition, and with their new mode (symlinks and submodules stand out).
+ */
+export async function changedFiles(repo: string, base: string, rev: string): Promise<{ path: string; mode: string }[]> {
+  const out = await git(repo, ["diff", "-z", "--raw", "--no-renames", "--no-abbrev", `origin/${base}...${rev}`, "--"]);
+  const parts = out.split("\0");
+  const files: { path: string; mode: string }[] = [];
+  for (let i = 0; i + 1 < parts.length; i += 2) {
+    const meta = parts[i].replace(/^\n/, "");
+    if (!meta.startsWith(":")) break;
+    files.push({ path: parts[i + 1], mode: meta.slice(1).split(" ")[1] });
+  }
+  return files;
 }
 
-export const protectedFiles = (files: string[]) => files.filter((f) => PROTECTED.some((re) => re.test(f)));
+/** The changes the board will not push: workflows and actions, and any symlink or submodule under .github. */
+export const protectedFiles = (files: { path: string; mode: string }[]) =>
+  files
+    .filter((f) => PROTECTED.some((re) => re.test(f.path)) || (/^\.github(\/|$)/i.test(f.path) && (f.mode === "120000" || f.mode === "160000")))
+    .map((f) => f.path);
 
 export interface Pr {
   number: number;
   url: string;
 }
 
-export async function findPr(repo: string, branch: string): Promise<Pr | null> {
-  const out = await gh(repo, ["pr", "list", "--head", branch, "--state", "open", "--json", "number,url", "--limit", "1"]);
-  const list = JSON.parse(out || "[]") as Pr[];
-  return list[0] ?? null;
+/**
+ * The open pull request of a board branch, into the base branch. `--head` matches the branch name in forks too: a
+ * fork's pull request with the same branch name (and maybe the same commit) is never the board's.
+ */
+export async function findPr(repo: string, branch: string, base?: string): Promise<Pr | null> {
+  const out = await gh(repo, [
+    "pr",
+    "list",
+    "--head",
+    branch,
+    "--state",
+    "open",
+    "--json",
+    "number,url,isCrossRepository,baseRefName",
+    "--limit",
+    "20",
+  ]);
+  const list = JSON.parse(out || "[]") as (Pr & { isCrossRepository?: boolean; baseRefName?: string })[];
+  const pr = list.find((p) => p.isCrossRepository === false && (!base || p.baseRefName === base));
+  return pr ? { number: pr.number, url: pr.url } : null;
 }
 
 /**
@@ -124,9 +157,11 @@ async function sync(rootId: number): Promise<Pr | null> {
   try {
     const base = await baseBranch(repo);
     await git(repo, ["fetch", "--quiet", "origin", `refs/heads/${base}:refs/remotes/origin/${base}`]);
-    const ahead = Number(await git(repo, ["rev-list", "--count", `origin/${base}..${branch}`]));
+    // one commit, settled now: what is checked below is exactly what gets pushed, whatever lands on the branch meanwhile
+    const sha = await git(repo, ["rev-parse", "--verify", `refs/heads/${branch}^{commit}`]);
+    const ahead = Number(await git(repo, ["rev-list", "--count", `origin/${base}..${sha}`]));
     if (!ahead) return null;
-    const blocked = protectedFiles(await changedFiles(repo, base, branch));
+    const blocked = protectedFiles(await changedFiles(repo, base, sha));
     if (blocked.length) {
       say(
         `@human the board will not push ${branch}: it changes ${blocked.join(", ")}. A workflow on a pushed branch runs with the repository's secrets, so push it yourself after reading it.`,
@@ -134,8 +169,8 @@ async function sync(rootId: number): Promise<Pr | null> {
       return null;
     }
     // never forced: a push that would rewrite the remote branch is refused by git
-    await git(repo, ["push", "--quiet", "origin", `refs/heads/${branch}:refs/heads/${branch}`]);
-    const existing = await findPr(repo, branch);
+    await git(repo, ["push", "--quiet", "origin", `${sha}:refs/heads/${branch}`]);
+    const existing = await findPr(repo, branch, base);
     if (existing) {
       if (existing.url !== root.pr_url) board.setPrUrl(rootId, existing.url);
       return existing;
@@ -168,12 +203,10 @@ export function syncPr(rootId: number): Promise<Pr | null> {
 const short = (sha: string | null) => (sha ?? "").slice(0, 7);
 
 /**
- * An agent (or the person) asks for a top-level task's pull request to be merged. Everything that can be checked
- * now is checked now, and the answer says what is wrong; the merge itself happens later, in processMerges, once the
- * person approves (ask mode; the person's own request counts as approval) and the pull request's checks pass.
- * The commit merged is the one the branch points at now: the one that was reviewed.
+ * What can be checked synchronously about a merge request: merging is on, a top-level task in review with no merge
+ * pending and, for an agent, claimed by it for review and not worked on by it. Run before anything is recorded.
  */
-export async function requestMerge(taskId: number, agent: string, opts: { trusted: boolean }, note?: string) {
+export function checkMergeRequest(taskId: number, agent: string, opts: { trusted: boolean }) {
   if (!merging()) throw new board.BoardError('merging is off: the person can turn it on in Settings → GitHub ("ask" or "auto")', 403);
   const t = board.getTask(taskId);
   if (t.parent_id)
@@ -183,11 +216,23 @@ export async function requestMerge(taskId: number, agent: string, opts: { truste
   if (t.status !== "review") throw new board.BoardError(`task ${taskId} is ${t.status}: only a task in review can be merged`, 409);
   if (t.merge_state === "requested" || t.merge_state === "approved")
     throw new board.BoardError(`a merge of task ${taskId} is already ${t.merge_state}`, 409);
+
   const tree = board.subtreeIds(taskId);
   if (!opts.trusted) {
     if (t.claimed_by !== agent) throw new board.BoardError(`claim task ${taskId} for review before merging it`, 409);
     if (board.workedOn(agent, tree)) throw new board.BoardError(`${agent} worked on task ${taskId}: another agent has to review and merge it`, 403);
   }
+  return { t, tree };
+}
+
+/**
+ * An agent (or the person) asks for a top-level task's pull request to be merged. Everything that can be checked
+ * now is checked now, and the answer says what is wrong; the merge itself happens later, in processMerges, once the
+ * person approves (ask mode; the person's own request counts as approval) and the pull request's checks pass.
+ * The commit merged is the one the branch points at now: the one that was reviewed.
+ */
+export async function requestMerge(taskId: number, agent: string, opts: { trusted: boolean }, note?: string) {
+  const { t, tree } = checkMergeRequest(taskId, agent, opts);
   const open = tree.filter((id) => id !== taskId && board.getTask(id).status !== "done");
   if (open.length) throw new board.BoardError(`subtasks not done yet: ${open.map((id) => `#${id}`).join(", ")}`, 409);
   const repo = await repoOf(t);

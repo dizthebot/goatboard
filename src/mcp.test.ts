@@ -7,14 +7,14 @@ import { after, describe, test } from "node:test";
 // mcp.ts imports db.ts, which opens its database on import.
 const dir = mkdtempSync(join(tmpdir(), "goatboard-mcp-"));
 process.env.BOARD_DB = join(dir, "board.db");
-const { checkStatusChange, handleMcp } = await import("./mcp.ts");
+const { checkEdit, checkStatusChange, handleMcp } = await import("./mcp.ts");
 const board = await import("./db.ts");
 after(() => rmSync(dir, { recursive: true, force: true }));
 
 describe("checkStatusChange (what an agent run may do to a status)", () => {
-  const free = { id: 1, claimed_by: null };
-  const mine = { id: 2, claimed_by: "dev" };
-  const theirs = { id: 3, claimed_by: "reviewer" };
+  const free = { id: 1, claimed_by: null, status: "todo" as const };
+  const mine = { id: 2, claimed_by: "dev", status: "in_progress" as const };
+  const theirs = { id: 3, claimed_by: "reviewer", status: "review" as const };
 
   test("other fields are not limited", () => {
     assert.doesNotThrow(() => checkStatusChange(theirs, undefined, "dev", false));
@@ -26,10 +26,29 @@ describe("checkStatusChange (what an agent run may do to a status)", () => {
     assert.doesNotThrow(() => checkStatusChange(free, "blocked", "dev", false));
   });
 
-  test("only a reviewer marks work done", () => {
+  test("only a reviewer marks work done, and only work it claimed in review", () => {
     assert.throws(() => checkStatusChange(mine, "done", "dev", false), /only a reviewer/);
-    assert.doesNotThrow(() => checkStatusChange({ id: 4, claimed_by: "reviewer" }, "done", "reviewer", true));
-    assert.doesNotThrow(() => checkStatusChange(free, "done", "reviewer", true));
+    assert.doesNotThrow(() => checkStatusChange(theirs, "done", "reviewer", true));
+    // work that never went through review cannot be closed by a reviewer passing by
+    assert.throws(() => checkStatusChange(free, "done", "reviewer", true), /claimed for review/);
+    assert.throws(() => checkStatusChange({ id: 5, claimed_by: null, status: "blocked" }, "done", "reviewer", true), /claimed for review/);
+    assert.throws(() => checkStatusChange({ id: 6, claimed_by: "reviewer", status: "todo" }, "done", "reviewer", true), /claimed for review/);
+  });
+
+  test("Backlog is the person's", () => {
+    assert.throws(() => checkStatusChange({ id: 7, claimed_by: null, status: "backlog" }, "todo", "planner", false), /only the person/);
+  });
+});
+
+describe("checkEdit (whose tasks an agent may change)", () => {
+  const t = { id: 1, claimed_by: null, created_by: "human", assignee: "dev" };
+  test("its own: claimed, created or assigned", () => {
+    assert.doesNotThrow(() => checkEdit(t, "dev", "dev"));
+    assert.doesNotThrow(() => checkEdit({ ...t, created_by: "planner" }, "planner", "planner"));
+    assert.doesNotThrow(() => checkEdit({ ...t, claimed_by: "reviewer" }, "reviewer", "reviewer"));
+  });
+  test("anyone else's is refused", () => {
+    assert.throws(() => checkEdit(t, "planner", "planner"), /not yours/);
   });
 });
 

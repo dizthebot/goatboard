@@ -37,6 +37,10 @@ export interface Task {
   sensitive: string | null;
   approved_by: string | null;
   sec_approved_by: string | null;
+  /** the branch commit the gate's keys were given for */
+  gate_sha?: string | null;
+  /** the branch commit a reviewer claimed for review: done or merge only while the branch still points there */
+  review_sha?: string | null;
   created_at: number;
   updated_at: number;
   /** set by listTasks when the task tracks a security finding */
@@ -213,7 +217,8 @@ if (!cols.includes("pr_url")) db.exec("ALTER TABLE tasks ADD COLUMN pr_url TEXT"
 for (const c of ["merge_state TEXT", "merge_by TEXT", "merge_sha TEXT", "merge_at INTEGER"])
   if (!cols.includes(c.split(" ")[0])) db.exec(`ALTER TABLE tasks ADD COLUMN ${c}`);
 // the security gate (gate.ts): the sensitive files a branch changes, and the two keys
-for (const c of ["sensitive TEXT", "approved_by TEXT", "sec_approved_by TEXT"])
+// gate_sha: the commit the keys were given for; review_sha: the commit a reviewer claimed for review
+for (const c of ["sensitive TEXT", "approved_by TEXT", "sec_approved_by TEXT", "gate_sha TEXT", "review_sha TEXT"])
   if (!cols.includes(c.split(" ")[0])) db.exec(`ALTER TABLE tasks ADD COLUMN ${c}`);
 const fcols = (db.prepare("PRAGMA table_info(findings)").all() as { name: string }[]).map((c) => c.name);
 // where it was found, when its task was done, when a later scan no longer reported it (verified), when it went missing
@@ -394,7 +399,8 @@ export function updateTask(id: number, patch: TaskPatch, actor = "human", note?:
       // moving the task out of review calls off a merge that was asked for, and the gate's keys: new work, new review
       if (patch.status && patch.status !== "review") {
         db.prepare(`UPDATE tasks SET merge_state = NULL WHERE id = ? AND ${PENDING_MERGE}`).run(id);
-        if (patch.status !== "done") db.prepare("UPDATE tasks SET approved_by = NULL, sec_approved_by = NULL WHERE id = ?").run(id);
+        if (patch.status !== "done") db.prepare("UPDATE tasks SET approved_by = NULL, sec_approved_by = NULL, gate_sha = NULL WHERE id = ?").run(id);
+        db.prepare("UPDATE tasks SET review_sha = NULL WHERE id = ?").run(id);
       }
     }
     if (patch.type && patch.type !== before.type) {

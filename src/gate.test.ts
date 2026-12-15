@@ -16,6 +16,8 @@ const agentFile = (name: string, extra: string) =>
   writeFileSync(join(agentsDir, `${name}.md`), `---\nname: ${name}\npicks: review\n${extra}---\nReview.\n`);
 agentFile("reviewer", "");
 agentFile("secreview", "scope: findings\n");
+// a developer allowed to merge: it must still not give a key on its own work
+writeFileSync(join(agentsDir, "builder.md"), "---\nname: builder\npicks: todo\ncan_merge: true\n---\nBuild.\n");
 process.env.BOARD_AGENTS_DIR = agentsDir;
 
 const board = await import("./db.ts");
@@ -149,5 +151,121 @@ describe("the security gate", () => {
     assert.equal(res.isError, undefined);
     assert.match(res.content[0].text, /waits for a security review/);
     assert.equal(board.getTask(t.id).status, "review");
+  });
+});
+
+/** Adds a commit to a task's branch, as another run might while it is in review. */
+function commitOnBranch(t: { id: number; workdir: string | null }, file: string) {
+  const repo = t.workdir as string;
+  git(repo, "checkout", "-q", `board/task-${t.id}`);
+  mkdirSync(join(repo, file, ".."), { recursive: true });
+  writeFileSync(join(repo, file), `${Math.random()}\n`);
+  git(repo, "add", ".");
+  git(repo, "commit", "-q", "-m", `change ${file}`);
+  git(repo, "checkout", "-q", "main");
+}
+
+describe("what the gate sees", () => {
+  beforeEach(reset);
+
+  test("dot-folders, non-ASCII names and agent settings are matched", () => {
+    const globs = gate.DEFAULT_SENSITIVE_PATHS;
+    for (const f of [
+      ".devcontainer/Dockerfile",
+      "src/.auth/x.ts",
+      "deploy/.k8s/x/package.json",
+      ".claude/settings.json",
+      "CLAUDE.md",
+      "infra/ma\u00efn.tf",
+    ])
+      assert.deepEqual(gate.sensitiveFiles([f], globs), [f], f);
+    assert.ok(gate.globToRegExp("src/{a,b}/*.ts").test("src/b/x.ts"));
+  });
+
+  test("a non-ASCII path is read as such, not as git's quoted form", () => {
+    const t = reviewTask(["infra/ma\u00efn.tf"]);
+    assert.deepEqual(JSON.parse(t.sensitive ?? "[]"), ["infra/ma\u00efn.tf"]);
+  });
+
+  test("moving a sensitive file away counts: renames are a deletion and an addition", () => {
+    const t = board.createTask({ title: "move", status: "in_progress" });
+    const repo = mkdtempSync(join(dir, "repo-"));
+    git(repo, "init", "-q", "-b", "main");
+    mkdirSync(join(repo, "src/auth"), { recursive: true });
+    writeFileSync(join(repo, "src/auth/check.ts"), "export const check = () => true;\n");
+    git(repo, "add", ".");
+    git(repo, "commit", "-q", "-m", "init");
+    git(repo, "checkout", "-q", "-b", `board/task-${t.id}`);
+    git(repo, "mv", "src/auth/check.ts", "src/util.ts");
+    git(repo, "commit", "-q", "-m", "move");
+    git(repo, "checkout", "-q", "main");
+    board.updateTask(t.id, { workdir: repo, status: "review" });
+    gate.checkGate(t.id);
+    assert.deepEqual(JSON.parse(board.getTask(t.id).sensitive ?? "[]"), ["src/auth/check.ts"]);
+  });
+
+  test("a tag with the branch's name cannot stand in for it", () => {
+    const t = board.createTask({ title: "tagged", status: "in_progress" });
+    const repo = repoWithBranch(t.id, ["src/auth/login.ts"]);
+    git(repo, "tag", `board/task-${t.id}`, "main");
+    board.updateTask(t.id, { workdir: repo, status: "review" });
+    gate.checkGate(t.id);
+    assert.deepEqual(JSON.parse(board.getTask(t.id).sensitive ?? "[]"), ["src/auth/login.ts"]);
+  });
+});
+
+describe("the keys belong to the commit", () => {
+  beforeEach(reset);
+
+  test("a task that never went through review is gated when someone approves it", () => {
+    const t = board.createTask({ title: "sneaky", status: "in_progress" });
+    board.updateTask(t.id, { workdir: repoWithBranch(t.id, ["src/auth/login.ts"]), status: "blocked" });
+    assert.equal(board.getTask(t.id).sensitive, null);
+    assert.equal(gate.approve(t.id, "reviewer").pass, false);
+    assert.deepEqual(JSON.parse(board.getTask(t.id).sensitive ?? "[]"), ["src/auth/login.ts"]);
+  });
+
+  test("a commit after a key takes both keys away", () => {
+    const t = reviewTask(["src/auth/login.ts"]);
+    board.claimTask("reviewer", { from: "review" });
+    gate.approve(t.id, "reviewer");
+    commitOnBranch(t, "src/auth/more.ts");
+    board.claimTask("secreview", { from: "review", findings: "only", security_reviewer: true });
+    assert.equal(gate.approve(t.id, "secreview").pass, false, "the review was of an older commit");
+    const now = board.getTask(t.id);
+    assert.equal(now.approved_by, null);
+    assert.equal(now.sec_approved_by, "secreview");
+    assert.match(now.messages.map((m) => m.body).join("\n"), /branch changed since the last key/);
+  });
+
+  test("a branch that moves during a review refuses the reviewer's approval and goes back for a new one", () => {
+    const t = reviewTask(["README2.md"]);
+    board.claimTask("reviewer", { from: "review" });
+    gate.startReview(t.id);
+    commitOnBranch(t, "src/routes/x.ts");
+    assert.throws(() => gate.checkReviewed(t.id, "reviewer"), /branch changed during your review/);
+    const now = board.getTask(t.id);
+    assert.equal(now.claimed_by, null);
+    assert.equal(now.status, "review");
+    // unchanged since the claim: fine
+    board.claimTask("reviewer", { from: "review" });
+    gate.startReview(t.id);
+    assert.doesNotThrow(() => gate.checkReviewed(t.id, "reviewer"));
+  });
+
+  test("merge_task by an agent that is not reviewing the task gives no key", async () => {
+    board.setSetting("runner", { security_gate: true, pull_requests: "ask" });
+    const t = reviewTask(["src/auth/login.ts"]);
+    board.claimTask("reviewer", { from: "review" });
+    const req = new Request("http://127.0.0.1/mcp", {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "merge_task", arguments: { id: t.id } } }),
+    });
+    const res = (await (await handleMcp(req, { kind: "run", agent: "builder", role: "dev", run_id: 1 })).json()).result;
+    assert.equal(res.isError, true);
+    const now = board.getTask(t.id);
+    assert.equal(now.approved_by, null, "no key recorded");
+    assert.equal(now.claimed_by, "reviewer", "the reviewer keeps its claim");
   });
 });

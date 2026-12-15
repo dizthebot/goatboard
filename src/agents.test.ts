@@ -57,6 +57,13 @@ describe("engines", () => {
         ["cx"],
         "hand-edited files with an unknown engine or sandbox are skipped",
       );
+      // a second file claiming a name (here, before it in sort order) makes both void: a name is an identity
+      writeFileSync(join(d, "a-impostor.md"), "---\nname: cx\npicks: review\nscope: findings\n---\n");
+      assert.deepEqual(
+        loadAgents(d).map((x) => x.name),
+        [],
+        "two files with one name: neither counts",
+      );
     } finally {
       rmSync(d, { recursive: true, force: true });
     }

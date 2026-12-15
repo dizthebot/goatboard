@@ -53,12 +53,21 @@ const SECRET_SHAPES = [
   /\bxox[abposr]-[A-Za-z0-9-]{10,}\b/g,
   /\bsk-(ant-)?[A-Za-z0-9_-]{20,}\b/g,
   /\bAIza[0-9A-Za-z_-]{35}\b/g,
-  /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g,
+  // a JWT; anchored on what comes before it, not on \b: with \b, text like "eyJ-eyJ-…" made every "-" a new
+  // starting point that scanned to the end, quadratic time (seconds for 100 KB, minutes for 1 MB)
+  /(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g,
 ];
 
-/** Credentials with a recognizable shape replaced with [redacted]; nothing else changes. */
+/** Characters that change nothing visible: controls, format characters (zero-width, bidi) and Unicode tags. */
+// biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what this removes
+const INVISIBLE = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\p{Cf}\u{E0000}-\u{E007F}]/gu;
+
+/**
+ * Credentials with a recognizable shape replaced with [redacted]. Invisible characters inside one would hide it from
+ * the patterns, so they go first; nothing else changes.
+ */
 export function redact(s: string): string {
-  let out = s;
+  let out = s.replace(INVISIBLE, (c) => (c === "\n" || c === "\t" || c === "\r" ? c : ""));
   for (const re of SECRET_SHAPES) out = out.replace(re, "[redacted]");
   return out;
 }
@@ -66,11 +75,12 @@ export function redact(s: string): string {
 /** Untrusted text made safe to show and to hand to an agent: one paragraph, no secrets, no mentions, bounded. */
 export function clean(value: unknown, max = 400): string {
   if (value == null) return "";
-  let s = String(value);
+  // bounded first: what is kept is at most `max` characters, so there is no point in scanning megabytes
+  let s = String(value).slice(0, max * 4 + 200);
+  // invisible characters first, so none can split a credential and hide it from the patterns
+  s = s.replace(INVISIBLE, (c) => (c === "\t" || c === "\n" || c === "\r" ? " " : ""));
   for (const re of SECRET_SHAPES) s = s.replace(re, "[redacted]");
   s = s
-    // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what this removes
-    .replace(/[\u0000-\u0008\u000b-\u001f\u007f​-‏‪-‮⁦-⁩]/g, "")
     .replace(/\s+/g, " ")
     .trim()
     // a scanned file must not be able to mention an agent or a person
@@ -95,7 +105,11 @@ const SEVERITY_WORDS: Record<string, Severity> = {
   none: "info",
   unknown: "info",
 };
-const severityWord = (s: unknown): Severity | undefined => SEVERITY_WORDS[String(s ?? "").toLowerCase()];
+// own keys only: "constructor" or "__proto__" as a severity must not find Object's
+const severityWord = (s: unknown): Severity | undefined => {
+  const w = String(s ?? "").toLowerCase();
+  return Object.hasOwn(SEVERITY_WORDS, w) ? SEVERITY_WORDS[w] : undefined;
+};
 
 /** CVSS-like score (GitHub's security-severity) to a severity. */
 function fromScore(n: unknown): Severity | undefined {
@@ -263,9 +277,16 @@ function fromNuclei(items: any[]): Parsed[] {
 }
 
 /** Only plain web links make it into a task. */
+/** A link worth showing: http(s), printable ASCII only (no bidi tricks, no mentions), and no credentials in it. */
 function safeLink(v: unknown): string | null {
   const s = str(v).trim();
-  return /^https?:\/\/[^\s<>"]+$/i.test(s) && s.length <= 300 ? s : null;
+  if (s.length > 300 || !/^https?:\/\/[!#-;=?-~]+$/i.test(s) || s.includes("@")) return null;
+  try {
+    const u = new URL(s);
+    return u.username || u.password ? null : s;
+  } catch {
+    return null;
+  }
 }
 
 /** JSON, or one JSON value per line. */
@@ -325,7 +346,7 @@ export function parseReport(text: string, format?: string): Parsed[] {
     const seen = byKey.get(k);
     if (!seen) byKey.set(k, { ...p, locations: [...new Set(p.locations)] });
     else {
-      for (const l of p.locations) if (!seen.locations.includes(l)) seen.locations.push(l);
+      for (const l of p.locations) if (!seen.locations.includes(l) && seen.locations.length < 50) seen.locations.push(l);
       if (rank(p.severity) < rank(seen.severity)) seen.severity = p.severity;
     }
   }
@@ -334,12 +355,17 @@ export function parseReport(text: string, format?: string): Parsed[] {
 
 // ---------- the board ----------
 
+// boards from before this fix announced the key as a settings event: take it out of the history
+board.db.prepare("DELETE FROM events WHERE type = 'settings.updated' AND json_extract(payload, '$.key') = 'findings_key'").run();
+
 /** The key fingerprints are made with: random, per board, never shown. */
 function hmacKey(): string {
   let key = board.getSetting<string>("findings_key", "");
   if (!key) {
     key = randomBytes(32).toString("hex");
-    board.setSetting("findings_key", key);
+    // written directly: setSetting would announce it as an event, to the live stream and the audit log
+    board.db.prepare("INSERT INTO settings (key, value) VALUES ('findings_key', ?) ON CONFLICT(key) DO NOTHING").run(JSON.stringify(key));
+    key = board.getSetting<string>("findings_key", key);
   }
   return key;
 }

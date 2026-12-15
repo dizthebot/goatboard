@@ -73,15 +73,20 @@ codex exec --json --ignore-user-config --skip-git-repo-check \
   -c 'mcp_servers.board.bearer_token_env_var="BOARD_RUN_TOKEN"' \
   -c 'mcp_servers.board.default_tools_approval_mode="approve"' \
   --add-dir <the worktree's git directory> \
+  --add-dir <the repository's .git/objects> \
+  --add-dir <the repository's .git/refs/heads/board> \
+  --add-dir <the repository's .git/logs/refs/heads/board> \
   --model <model> \
-  "<role prompt>
+  -- "<role prompt>
 
 ---
 
 <prompt for this task and kind of run>"
 ```
 
-`--add-dir` is only added for `workspace-write` in a worktree, and `--model` only when set.
+`--add-dir` is only added for `workspace-write` in a worktree: the parts of the repository's `.git` a commit on the
+task's branch writes to, never its config or hooks. `--model` is added only when set. The prompt comes after `--`, so
+it is never read as an option.
 
 - **`--ignore-user-config`** skips your `~/.codex/config.toml`, with the MCP servers and settings you configured for
   yourself. Your login still works: it is not stored there.

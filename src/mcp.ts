@@ -5,11 +5,19 @@ import { AGENTS_DIR, type AgentState, agentSummaries, loadAgents } from "./agent
 import type { Caller } from "./auth.ts";
 import * as board from "./db.ts";
 import { FORMATS, findingMetrics, importFindings, listFindings, SEVERITIES } from "./findings.ts";
-import { approve } from "./gate.ts";
-import { requestMerge } from "./github.ts";
+import { approve, checkReviewed } from "./gate.ts";
+import { CommandError, checkMergeRequest, requestMerge } from "./github.ts";
 
 const ok = (data: unknown) => ({ content: [{ type: "text" as const, text: typeof data === "string" ? data : JSON.stringify(data, null, 2) }] });
-const fail = (e: unknown) => ({ isError: true, content: [{ type: "text" as const, text: e instanceof Error ? e.message : String(e) }] });
+/** The board's own refusals, and git's, are told to the agent; anything else stays in the server's log. */
+const fail = (e: unknown) => {
+  const known = e instanceof board.BoardError || e instanceof CommandError;
+  if (!known) console.error("[mcp]", e);
+  return {
+    isError: true,
+    content: [{ type: "text" as const, text: known ? (e as Error).message : "internal error: the person can see it in the board's log" }],
+  };
+};
 const wrap =
   <A>(fn: (a: A) => unknown) =>
   async (a: A) => {
@@ -77,14 +85,30 @@ export function importAsCaller(a: ImportArgs, agent: string, trusted: boolean) {
 /**
  * What an agent run may do to a task's status, on top of the board's own rules:
  * - a task another agent has claimed is theirs until they let it go;
- * - only a reviewer may mark a task done, so work cannot skip review.
+ * - Backlog is the person's: only they move a task out of it (findings wait there for their triage);
+ * - only a reviewer may mark a task done, and only one it claimed in review, so work cannot skip review.
  * The person, through the UI, the CLI or their own Claude Code session, is not limited.
  */
-export function checkStatusChange(task: Pick<board.Task, "id" | "claimed_by">, status: board.Status | undefined, agent: string, reviewer: boolean) {
+export function checkStatusChange(
+  task: Pick<board.Task, "id" | "claimed_by" | "status">,
+  status: board.Status | undefined,
+  agent: string,
+  reviewer: boolean,
+) {
   if (!status) return;
   if (task.claimed_by && task.claimed_by !== agent)
     throw new board.BoardError(`task ${task.id} is claimed by ${task.claimed_by}; only they can change its status`, 409);
+  if (task.status === "backlog" && status !== "backlog")
+    throw new board.BoardError(`task ${task.id} is in Backlog: only the person moves it out, after triage`, 403);
   if (status === "done" && !reviewer) throw new board.BoardError(`only a reviewer can mark task ${task.id} done: set it to "review" instead`, 403);
+  if (status === "done" && (task.status !== "review" || task.claimed_by !== agent))
+    throw new board.BoardError(`only a task in review that you claimed for review can be marked done (task ${task.id} is ${task.status})`, 409);
+}
+
+/** Whose task an agent may edit: one it claimed, created or is assigned to. The rest it can comment on. */
+export function checkEdit(task: Pick<board.Task, "id" | "claimed_by" | "created_by" | "assignee">, agent: string, role: string) {
+  if (task.claimed_by === agent || task.created_by === agent || task.assignee === agent || task.assignee === role) return;
+  throw new board.BoardError(`task ${task.id} is not yours to change (claim it, or comment on it instead)`, 403);
 }
 
 /** One MCP server per request (stateless). `trusted` is the person; otherwise an agent run, held to checkStatusChange. */
@@ -162,8 +186,13 @@ Never leave a task you claimed in in_progress when you stop.`,
       },
     },
     wrap(({ id, note, ...patch }: { id: number; note?: string } & board.TaskPatch) => {
-      if (!trusted) checkStatusChange(board.getTask(id), patch.status, agent, isReviewer(agent));
+      if (!trusted) {
+        const t = board.getTask(id);
+        checkEdit(t, agent, role);
+        checkStatusChange(t, patch.status, agent, isReviewer(agent));
+      }
       if (!trusted && patch.status === "done") {
+        checkReviewed(id, agent);
         // a gated task needs two keys: this approval may be the first one
         const g = approve(id, agent);
         if (!g.pass) return { gate: "waiting", message: g.message, note: note && board.addMessage(id, agent, note) };
@@ -198,7 +227,8 @@ Never leave a task you claimed in in_progress when you stop.`,
       },
     },
     wrap((a: board.NewTask) => {
-      if (!trusted && a.status === "done") throw new board.BoardError("a new task cannot start as done", 403);
+      if (!trusted && (a.status === "done" || a.status === "review"))
+        throw new board.BoardError(`a new task cannot start in ${a.status}: it has to be worked on and reviewed`, 403);
       // subtasks inherit the parent's working directory
       const workdir = a.parent_id ? board.getTask(a.parent_id).workdir : null;
       return board.createTask({ ...a, workdir: a.workdir ?? workdir }, agent);
@@ -217,6 +247,9 @@ Never leave a task you claimed in in_progress when you stop.`,
         if (!trusted && !canMerge(agent))
           throw new board.BoardError(`${agent} may not merge: the person can set can_merge: true in its agent file`, 403);
         if (!trusted) {
+          // everything the request needs, before this approval counts as a key
+          checkMergeRequest(a.id, agent, { trusted });
+          checkReviewed(a.id, agent);
           const g = approve(a.id, agent);
           if (!g.pass) return { gate: "waiting", message: g.message };
         }

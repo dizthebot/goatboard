@@ -11,9 +11,11 @@ is, whatever the URL says. With the board token you are the person: your name co
 (or the `x-agent` header), `me` by default, and your role from `role`, which defaults to the name. Everything the tools
 do is recorded in that name.
 
-**Limits for agent runs.** `update_task` refuses to change the status of a task another agent has claimed, and only an
-agent that takes work from *Review* can set `done`; `create_task` cannot create a task as `done`. These limits do not
-apply to the board token.
+**Limits for agent runs.** `update_task` changes only tasks the agent claimed, created or is assigned to, refuses to
+change the status of a task another agent has claimed, never moves a task out of `backlog`, and sets `done` only for an
+agent that takes work from *Review*, on a task in review that it claimed, whose branch has not moved since. `create_task`
+cannot create a task in `review` or `done`. Errors say what the board refused, never internal details. These limits do
+not apply to the board token.
 
 The server also sends instructions to the client: claim a task, work on it, leave short progress comments, set the
 final status with a note, mention others with `@name` to ask them something, and never leave a claimed task in

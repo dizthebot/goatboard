@@ -123,7 +123,14 @@ export function loadAgents(dir: string): AgentConfig[] {
       console.error(`[agents] skipped: ${(e as Error).message}`);
     }
   }
-  return out;
+  // a name is an identity (claims, keys, mentions): two files with one name would make it ambiguous, so neither counts
+  const files = new Map<string, string[]>();
+  for (const a of out) files.set(a.name, [...(files.get(a.name) ?? []), a.file]);
+  return out.filter((a) => {
+    const same = files.get(a.name) ?? [];
+    if (same.length > 1 && same[0] === a.file) console.error(`[agents] skipped ${same.join(" and ")}: they share the name "${a.name}"`);
+    return same.length === 1;
+  });
 }
 
 export type AgentInput = Omit<AgentConfig, "file">;
