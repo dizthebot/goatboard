@@ -42,6 +42,10 @@ describe("engines", () => {
       assert.equal(a.engine, "codex");
       assert.equal(a.sandbox, "workspace-write");
       assert.match(serializeAgent(validateAgent({ name: "cl" })), /^(?![\s\S]*engine:)/, "claude agents keep their files unchanged");
+      assert.equal(validateAgent({ name: "rv" }).can_merge, false, "agents may not ask for merges unless the person says so");
+      assert.equal(validateAgent({ name: "rv", can_merge: "yes" as never }).can_merge, false, "only a real true counts");
+      assert.match(serializeAgent(validateAgent({ name: "rv", can_merge: true })), /\ncan_merge: true\n/);
+      assert.doesNotMatch(serializeAgent(validateAgent({ name: "rv" })), /can_merge/);
       writeFileSync(join(d, "bad.md"), "---\nname: bad\nengine: codex\nsandbox: danger-full-access\n---\n");
       writeFileSync(join(d, "odd.md"), "---\nname: odd\nengine: gemini\n---\n");
       assert.deepEqual(

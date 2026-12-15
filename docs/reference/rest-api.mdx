@@ -71,6 +71,8 @@ Claims made through this endpoint also consider unassigned tasks.
 |---|---|---|
 | `GET` | `/api/needs-you` | The tasks in *Needs you*: for each task that is not done, its latest message mentioning `@human`, if nobody has written as `human` in the task since and it was not marked as handled. |
 | `POST` | `/api/tasks/:id/handled` | Clear the task from *Needs you* until `@human` is mentioned again. Returns 204. |
+| `POST` | `/api/tasks/:id/merge` | Approve the merge an agent asked for, or, with none asked for, merge the task's pull request yourself once its checks pass. Returns the task. See [Pull requests](/guides/pull-requests#merging). |
+| `DELETE` | `/api/tasks/:id/merge` | Call off a requested or approved merge. The task stays in review. Returns 204. |
 | `GET` | `/api/inbox/:agent` | Up to 50 messages that mention `@agent`, newest first, not written by it. Query: `since` (message id). |
 | `GET` | `/api/events` | Up to 200 stored events, newest first. Query: `since` (event id). See [Events](/reference/events). |
 | `GET` | `/api/stream` | The live event stream (Server-Sent Events). |
@@ -93,7 +95,7 @@ and `prompt` as a string. Invalid values answer `400` with the reason.
 | Method | Path | |
 |---|---|---|
 | `GET` | `/api/runner` | `enabled`, `concurrency`, `daily_budget_usd`, `pull_requests`, `spent_today` and the `running` runs. |
-| `PATCH` | `/api/runner` | Change `enabled`, `concurrency` (clamped to 1–8), `daily_budget_usd` (at least 0) or `pull_requests` (`off` or `open`). |
+| `PATCH` | `/api/runner` | Change `enabled`, `concurrency` (clamped to 1–8), `daily_budget_usd` (at least 0) or `pull_requests` (`off`, `open`, `ask` or `auto`). |
 | `POST` | `/api/runner/stop-all` | Pause the runner and stop every run. |
 | `GET` | `/api/runs` | Up to 200 runs, newest first. Query: `task` (id), `status`. |
 | `GET` | `/api/runs/:id/log` | The run's log as `{ kind, text }` lines; `kind` is `init`, `text`, `tool`, `result`, `error` or `stderr`. |

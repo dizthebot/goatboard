@@ -13,6 +13,8 @@ export interface AgentConfig {
   picks: "todo" | "review";
   /** also take todo tasks nobody is assigned to */
   unassigned: boolean;
+  /** may ask the board to merge a task's pull request (board.merge_task); the board does the merging */
+  can_merge: boolean;
   /** which coding agent CLI runs it */
   engine: Engine;
   model?: string;
@@ -69,6 +71,7 @@ function parse(file: string): AgentConfig {
     description: fm.description || "",
     picks: fm.picks === "review" ? "review" : "todo",
     unassigned: bool(fm.unassigned, false),
+    can_merge: bool(fm.can_merge, false),
     // raw values: validateAgent rejects anything that is not a known engine or sandbox
     engine: (fm.engine || "claude") as Engine,
     model: fm.model || undefined,
@@ -172,6 +175,7 @@ export function validateAgent(input: Partial<AgentInput>): AgentInput {
     description: oneLine("description", str(input.description), 200),
     picks: input.picks === "review" ? "review" : "todo",
     unassigned: !!input.unassigned,
+    can_merge: input.can_merge === true,
     engine: engine as Engine,
     model: model || undefined,
     sandbox: engine === "codex" && sandbox ? (sandbox as Sandbox) : undefined,
@@ -194,6 +198,7 @@ export function serializeAgent(a: AgentInput): string {
     a.description && `description: ${a.description}`,
     `picks: ${a.picks}`,
     `unassigned: ${a.unassigned}`,
+    a.can_merge && "can_merge: true",
     a.engine !== "claude" && `engine: ${a.engine}`,
     a.model && `model: ${a.model}`,
     a.sandbox && `sandbox: ${a.sandbox}`,
@@ -252,6 +257,7 @@ export function agentSummaries(agents: AgentConfig[], state: AgentState[]) {
     description: a.description,
     picks: a.picks,
     takes_unassigned: a.unassigned,
+    can_merge: a.can_merge,
     enabled: a.enabled,
     status: live.get(a.name)?.status ?? "idle",
     current_task: live.get(a.name)?.current_task ?? null,

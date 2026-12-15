@@ -8,6 +8,7 @@ import { streamSSE } from "hono/streaming";
 import { AGENTS_DIR, deleteAgent, saveAgent } from "./agents.ts";
 import { type Caller, COOKIE, identify, loadBoardToken, sameSecret, secretOf, TOKEN_FILE } from "./auth.ts";
 import * as board from "./db.ts";
+import { approveMerge, cancelMerge, requestMerge } from "./github.ts";
 import { handleMcp } from "./mcp.ts";
 import * as runner from "./runner.ts";
 
@@ -131,6 +132,18 @@ app.post("/api/claim", async (c) => {
   const { taskId, role, from } = await c.req.json<any>().catch(() => ({}));
   const task = board.claimTask(actor(c), { taskId, role, from });
   return c.json({ task });
+});
+
+// the person merges a task in review, or approves the merge an agent asked for
+app.post("/api/tasks/:id/merge", async (c) => {
+  const taskId = id(c.req.param("id"));
+  if (board.getTask(taskId).merge_state === "requested") approveMerge(taskId, actor(c));
+  else await requestMerge(taskId, actor(c), { trusted: true });
+  return c.json(board.getTask(taskId));
+});
+app.delete("/api/tasks/:id/merge", (c) => {
+  cancelMerge(id(c.req.param("id")), actor(c));
+  return c.body(null, 204);
 });
 
 app.get("/api/needs-you", (c) => c.json(board.needsYou()));

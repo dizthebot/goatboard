@@ -38,7 +38,7 @@ decide how many run at once and how much they may spend per day, and you can sto
   </Card>
   <Card title="Works in isolation" icon="code-branch" href="/concepts/working-directories">
     Each top-level task gets its own git worktree and `board/task-N` branch. Agents never push; the board can open
-    a pull request for you when the work is ready for review.
+    the pull request, and merge it once a reviewer approves and checks pass.
   </Card>
   <Card title="Stays within limits" icon="gauge" href="/guides/running-agents">
     Agents start paused. A concurrency limit, a daily budget, per-run limits and a Stop button keep you in control.

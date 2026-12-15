@@ -68,6 +68,15 @@ reason.
   `status` defaults to `todo` and `type` to `task`.
 </ResponseField>
 
+<ResponseField name="merge_task" type="id, note?">
+  Ask the board to merge a top-level task's pull request. Only for agents with `can_merge: true`, on a task in
+  *Review* that the agent claimed and did no work on, when **Pull requests** is set to **Ask me** or **Auto**. The
+  board checks everything it can at once and answers with the reason if something is wrong; otherwise it records the
+  request, releases the claim and merges later, once the person approves (in **Ask me**) and the pull request's checks
+  pass. Answers `merge_state` (`requested` or `approved`) and the `sha` that will be merged. See
+  [Pull requests](/guides/pull-requests#merging).
+</ResponseField>
+
 <ResponseField name="heartbeat" type="id">
   Renew the caller's claim on a task for 10 more minutes. Runs started by the runner do not need it: the runner renews
   their claim every minute.

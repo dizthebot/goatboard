@@ -78,6 +78,7 @@ function useBoard() {
       "task.lease_expired",
       "task.handled",
       "task.pr",
+      "task.merge",
       "message.created",
       "run.started",
       "run.ended",
@@ -512,7 +513,10 @@ export default function App() {
   }, [b.tasks, filter, view, running, needsYou, hideDone, L]);
 
   /** Work the runner would start if it were on: open tasks for an agent, reviews, and unanswered mentions. */
-  const waiting = useMemo(() => b.tasks.filter((t) => (t.status === "todo" || t.status === "review") && !t.claimed_by).length, [b.tasks]);
+  const waiting = useMemo(
+    () => b.tasks.filter((t) => (t.status === "todo" || t.status === "review") && !t.claimed_by && !t.merge_state).length,
+    [b.tasks],
+  );
 
   /** The rows in display order, for j/k. */
   const ordered = useMemo(() => GROUPS.flatMap((s) => visible.filter((t) => t.status === s)), [visible]);
@@ -661,6 +665,7 @@ export default function App() {
             onOpen={setOpenId}
             onClose={() => setOpenId(null)}
             onNewSub={(parent) => setCreating({ parent_id: parent.id, workdir: parent.workdir, assignee: "dev" })}
+            prMode={b.runner?.pull_requests ?? "off"}
             guard={guard}
           />
         ) : (
@@ -941,10 +946,10 @@ function Settings({ r, guard }: { r: RunnerState | null; guard: Guard }) {
                 </span>
               </label>
               <div className="set-section">GitHub</div>
-              <div className="set-row" title={L.prModeTitle}>
+              <div className="set-row stack" title={L.prModeTitle}>
                 <span>{L.pullRequests}</span>
                 <div className="seg">
-                  {(["off", "open"] as PrMode[]).map((m) => (
+                  {(["off", "open", "ask", "auto"] as PrMode[]).map((m) => (
                     <button
                       type="button"
                       key={m}
@@ -957,6 +962,7 @@ function Settings({ r, guard }: { r: RunnerState | null; guard: Guard }) {
                   ))}
                 </div>
               </div>
+              <div className="set-hint">{L.prModeHint[r.pull_requests]}</div>
             </>
           )}
         </div>
@@ -1204,6 +1210,8 @@ function useEventText() {
         return L.ev.handled;
       case "task.pr":
         return L.ev.pr;
+      case "task.merge":
+        return L.ev.merge(p.merge_state);
       case "message.created":
         return L.ev.commented(String(p.body).slice(0, 120));
       case "run.started":
@@ -1280,6 +1288,7 @@ function TaskDetailView({
   onOpen,
   onClose,
   onNewSub,
+  prMode,
   guard,
 }: {
   id: number;
@@ -1291,6 +1300,7 @@ function TaskDetailView({
   onOpen: (id: number) => void;
   onClose: () => void;
   onNewSub: (t: Task) => void;
+  prMode: PrMode;
   guard: Guard;
 }) {
   const { t: L, lang } = usePrefs();
@@ -1529,6 +1539,33 @@ function TaskDetailView({
                 <a className="mono ellipsis" href={t.pr_url} target="_blank" rel="noreferrer">
                   {t.pr_url.replace(/^https:\/\/github\.com\//, "")}
                 </a>
+              </dd>
+            </>
+          )}
+          {!t.parent_id && (t.merge_state || (t.status === "review" && (prMode === "ask" || prMode === "auto"))) && (
+            <>
+              <dt>{L.mergeLabel}</dt>
+              <dd className="static wrap merge-row">
+                {t.merge_state && (
+                  <span className={`merge-state ${t.merge_state}`}>
+                    {L.mergeState(t.merge_state, t.merge_by ?? "", (t.merge_sha ?? "").slice(0, 7))}
+                  </span>
+                )}
+                {t.merge_state === "requested" && (
+                  <button type="button" className="btn primary tiny" onClick={() => guard(api.merge(t.id))}>
+                    {L.approveMerge}
+                  </button>
+                )}
+                {!t.merge_state && t.status === "review" && (
+                  <button type="button" className="btn ghost tiny" title={L.mergeNowTip} onClick={() => guard(api.merge(t.id))}>
+                    {L.mergeNow}
+                  </button>
+                )}
+                {(t.merge_state === "requested" || t.merge_state === "approved") && (
+                  <button type="button" className="btn ghost tiny" onClick={() => guard(api.cancelMerge(t.id))}>
+                    {L.cancelMerge}
+                  </button>
+                )}
               </dd>
             </>
           )}
@@ -2179,6 +2216,12 @@ function AgentEditor({ name, onClose, onSaved, guard }: { name: string | null; o
             <label className="check">
               <input type="checkbox" checked={f.unassigned} onChange={(e) => set({ unassigned: e.target.checked })} />
               {L.alsoUnassigned}
+            </label>
+          )}
+          {f.picks === "review" && (
+            <label className="check" title={L.canMergeHint}>
+              <input type="checkbox" checked={!!f.can_merge} onChange={(e) => set({ can_merge: e.target.checked })} />
+              {L.canMerge}
             </label>
           )}
 

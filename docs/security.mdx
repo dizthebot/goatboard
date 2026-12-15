@@ -72,8 +72,8 @@ and delete the file if that matters to you. See [Codex agents](/guides/codex).
 
 ## GitHub
 
-Agents never push or call GitHub. With [Pull requests](/guides/pull-requests) turned on (it is off by default), the
-board itself pushes a task's `board/task-N` branch and opens its pull request, with your `gh` login:
+Agents never push, merge or call GitHub. With [Pull requests](/guides/pull-requests) turned on (it is off by default),
+the board itself pushes a task's `board/task-N` branch and opens its pull request, with your `gh` login:
 
 - **Only that branch**, and never with a force push.
 - **Never a branch that changes `.github/workflows/` or `.github/actions/`.** A workflow on a pushed branch runs with
@@ -81,13 +81,25 @@ board itself pushes a task's `board/task-N` branch and opens its pull request, w
 - **Your GitHub credentials stay with the board.** Runs do not get `GH_TOKEN` or `GITHUB_TOKEN`, and their git
   commands run without your repository's hooks.
 
+With **Ask me** or **Auto**, agents with `can_merge: true` can also ask the board to merge. The board decides, and
+an agent cannot talk its way past it:
+
+- **Separate hands.** Only an agent that claimed the task for review, and did no work on it, may ask. Whoever wrote
+  the code does not merge it.
+- **Only the reviewed commit.** The board records the commit at the time of the request and merges exactly that one
+  (`--match-head-commit`). Anything pushed later needs another review.
+- **Checks and protection hold.** It waits for the pull request's checks, sends failures back to the dev, and never
+  uses `--admin`, so your branch protection rules apply to its merges like anyone else's.
+- **You choose how much to trust it.** In **Ask me** you approve every merge; in **Auto** the checks are the only
+  gate, so use it on repositories with CI and branch protection that you trust.
+
 Pushing still runs your repository's CI on code an agent wrote. Treat it as you would a pull request from someone you
 do not fully trust: CI that uses secrets on pull requests can be made to leak them by the code under test.
 
 ## What is up to you
 
-- **Merging.** The board never merges. Agents commit on `board/task-N` branches; review the diff, or the pull request,
-  before you merge it.
+- **Merging.** The board never merges unless you set **Pull requests** to **Ask me** or **Auto** and give an agent
+  `can_merge`. Otherwise review the diff, or the pull request, and merge it yourself.
 - **Spending.** Agents start paused. Keep the daily budget and the per-run limits at levels you are comfortable with.
   See [Running agents](/guides/running-agents).
 - **Tools.** Every tool you allow an agent is something it can do unattended. Start narrow.

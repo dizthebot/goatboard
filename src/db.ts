@@ -8,6 +8,8 @@ export type Status = (typeof STATUSES)[number];
 export const TASK_TYPES = ["task", "feature", "bug", "epic"] as const;
 export type TaskType = (typeof TASK_TYPES)[number];
 
+export type MergeState = "requested" | "approved" | "merged";
+
 export interface Task {
   id: number;
   title: string;
@@ -25,6 +27,12 @@ export interface Task {
   handled_id: number;
   /** the pull request the board opened for this tree's branch (set on the top task only) */
   pr_url: string | null;
+  /** a merge of the tree's pull request: asked for (waiting for the person), approved (waiting for checks), or done */
+  merge_state: MergeState | null;
+  merge_by: string | null;
+  /** the commit that was reviewed: the only one the board will merge */
+  merge_sha: string | null;
+  merge_at: number | null;
   created_at: number;
   updated_at: number;
 }
@@ -155,6 +163,8 @@ if (!cols.includes("type")) db.exec("ALTER TABLE tasks ADD COLUMN type TEXT NOT 
 // the last message id the person running the board has marked as handled in this task
 if (!cols.includes("handled_id")) db.exec("ALTER TABLE tasks ADD COLUMN handled_id INTEGER NOT NULL DEFAULT 0");
 if (!cols.includes("pr_url")) db.exec("ALTER TABLE tasks ADD COLUMN pr_url TEXT");
+for (const c of ["merge_state TEXT", "merge_by TEXT", "merge_sha TEXT", "merge_at INTEGER"])
+  if (!cols.includes(c.split(" ")[0])) db.exec(`ALTER TABLE tasks ADD COLUMN ${c}`);
 
 function checkType(type: unknown) {
   if (type != null && !TASK_TYPES.includes(type as TaskType)) throw new BoardError(`invalid type: ${type}`);
@@ -324,6 +334,8 @@ export function updateTask(id: number, patch: TaskPatch, actor = "human", note?:
         now(),
         id,
       );
+      // moving the task out of review calls off a merge that was asked for
+      if (patch.status && patch.status !== "review") db.prepare(`UPDATE tasks SET merge_state = NULL WHERE id = ? AND ${PENDING_MERGE}`).run(id);
     }
     if (patch.type && patch.type !== before.type) {
       db.prepare("INSERT INTO messages (task_id, author, kind, body, created_at) VALUES (?, ?, 'status', ?, ?)").run(
@@ -355,6 +367,33 @@ export function updateTask(id: number, patch: TaskPatch, actor = "human", note?:
 export function setPrUrl(id: number, url: string | null) {
   db.prepare("UPDATE tasks SET pr_url = ?, updated_at = ? WHERE id = ?").run(url, now(), id);
   emit("task.pr", "system", id, { pr_url: url });
+}
+
+const PENDING_MERGE = "COALESCE(merge_state, '') IN ('requested', 'approved')";
+
+/**
+ * Records a merge request on a top-level task, or clears it (null). Asking releases the claim: the task waits in
+ * review, where nobody can claim it until the merge is done or called off.
+ */
+export function setMerge(id: number, m: { state: MergeState; by?: string; sha?: string } | null, actor = "system") {
+  if (m && m.state !== "merged")
+    db.prepare(
+      "UPDATE tasks SET merge_state = ?, merge_by = ?, merge_sha = ?, merge_at = ?, claimed_by = NULL, lease_until = NULL, updated_at = ? WHERE id = ?",
+    ).run(m.state, m.by ?? null, m.sha ?? null, now(), now(), id);
+  else db.prepare("UPDATE tasks SET merge_state = ?, updated_at = ? WHERE id = ?").run(m?.state ?? null, now(), id);
+  emit("task.merge", actor, id, { merge_state: m?.state ?? null });
+}
+
+/** Top-level tasks whose merge the person (or the auto mode) has approved. */
+export const approvedMerges = () => db.prepare("SELECT * FROM tasks WHERE merge_state = 'approved' ORDER BY merge_at").all() as unknown as Task[];
+
+/** Whether an agent has done work runs on any of these tasks: who built something does not merge it. */
+export function workedOn(agent: string, taskIds: number[]) {
+  if (!taskIds.length) return false;
+  const row = db
+    .prepare(`SELECT 1 FROM runs WHERE agent = ? AND kind = 'work' AND task_id IN (${taskIds.map(() => "?").join(",")}) LIMIT 1`)
+    .get(agent, ...taskIds);
+  return !!row;
 }
 
 /** When every subtask is done, a parent waiting on them moves to review. */
@@ -395,6 +434,7 @@ export function subtreeIds(id: number): number[] {
 
 const READY_SQL = `
   t.status = ? AND t.claimed_by IS NULL
+  AND COALESCE(t.merge_state, '') NOT IN ('requested', 'approved')
   AND NOT EXISTS (
     SELECT 1 FROM task_deps d JOIN tasks dt ON dt.id = d.depends_on
     WHERE d.task_id = t.id AND dt.status != 'done'

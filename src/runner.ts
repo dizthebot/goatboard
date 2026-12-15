@@ -6,7 +6,7 @@ import { basename, join, resolve } from "node:path";
 import { AGENTS_DIR, type AgentConfig, loadAgents, sandboxFor, TOOL_PATTERN } from "./agents.ts";
 import { issueRunToken, revokeRunToken, TOKEN_FILE } from "./auth.ts";
 import * as board from "./db.ts";
-import { PR_MODES, type PrMode, rootOf, syncPr } from "./github.ts";
+import { PR_MODES, type PrMode, processMerges, rootOf, syncPr } from "./github.ts";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const LOG_DIR = join(ROOT, "logs");
@@ -340,6 +340,12 @@ function typeNotes(kind: board.Run["kind"], type: board.TaskType) {
   return "";
 }
 
+/** Whether this review ends in a merge request: an agent allowed to merge, reviewing a top-level task, merges on. */
+function mergesHere(agent: AgentConfig, taskId: number) {
+  const mode = getSettings().pull_requests;
+  return agent.can_merge && (mode === "ask" || mode === "auto") && !(board.getTask(taskId) as board.Task).parent_id;
+}
+
 function buildPrompt(kind: board.Run["kind"], agent: AgentConfig, taskId: number, workdir: string, wakeMsg?: board.Message) {
   const common = `You are agent "${agent.name}" (role: ${agent.role}) on a shared task board, reachable through the "board" MCP tools.
 Your working directory is ${workdir}. Only modify files inside it.${agent.engine === "claude" ? "\nRun one command per Bash call: a command chained with ;, && or | needs every part to be allowed, or it is denied." : ""}
@@ -358,7 +364,7 @@ Never end your turn with the task still in_progress.`;
     return `${common}
 You have claimed task #${taskId} for review. Inspect the changes in the working directory (e.g. git status, git diff, git log against the base branch, run tests if any).
 Then call board.update_task on #${taskId}:
-- status "done" with a short note if it is acceptable,
+${mergesHere(agent, taskId) ? `- if it is acceptable, call board.merge_task on #${taskId} with a short note instead of setting it to done: the board merges its pull request once its checks pass${getSettings().pull_requests === "ask" ? " and the person approves" : ""}, and then marks it done. If merge_task refuses, say why in a comment and leave the task in review,` : '- status "done" with a short note if it is acceptable,'}
 - status "todo" with a note listing concrete required changes if not (the assignee will pick it up again).
 Never end your turn without updating the task.`;
   return `${common}
@@ -681,6 +687,8 @@ export function startRunner(p: number) {
     getAgents();
     tick();
   }, 5_000);
+  // approved merges wait for their pull request's checks; look again every 30 seconds
+  setInterval(() => void processMerges().catch((e) => console.error("[github]", e)), 30_000);
   // Stop every run before exiting: they are in their own process groups, so they would outlive the server.
   const stop = () => {
     killAll();

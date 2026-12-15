@@ -38,6 +38,7 @@ An event looks like this:
 | `task.lease_expired` | A claim's lease ran out. | Empty. |
 | `task.handled` | The task was marked as handled in *Needs you*. | Empty. |
 | `task.pr` | The board recorded the pull request of a top-level task's branch. | `pr_url`. |
+| `task.merge` | A merge was asked for, approved, done, or called off. | `merge_state`: `requested`, `approved`, `merged`, or `null` when called off or stopped. |
 | `message.created` | Someone commented. | The message and the `mentions` it contains. |
 | `run.started` | The runner started a run. | The run. |
 | `run.ended` | A run ended. | The run, with its status and cost. |

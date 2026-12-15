@@ -35,6 +35,9 @@ export interface Task {
   created_by: string;
   attempts: number;
   pr_url: string | null;
+  merge_state: "requested" | "approved" | "merged" | null;
+  merge_by: string | null;
+  merge_sha: string | null;
   created_at: number;
   updated_at: number;
 }
@@ -76,6 +79,7 @@ export interface AgentConfig {
   description: string;
   picks: "todo" | "review";
   unassigned: boolean;
+  can_merge?: boolean;
   engine: "claude" | "codex";
   model?: string;
   sandbox?: "read-only" | "workspace-write";
@@ -105,7 +109,7 @@ export interface Run {
 }
 
 /** What the board does on GitHub when a task reaches review. */
-export type PrMode = "off" | "open";
+export type PrMode = "off" | "open" | "ask" | "auto";
 
 export interface RunnerState {
   enabled: boolean;
@@ -169,6 +173,9 @@ export const api = {
   inbox: (agent: string) => req<InboxItem[]>("GET", `/api/inbox/${agent}`),
   needsYou: () => req<InboxItem[]>("GET", "/api/needs-you"),
   markHandled: (id: number) => req<void>("POST", `/api/tasks/${id}/handled`, {}),
+  /** merge a task in review, or approve the merge an agent asked for */
+  merge: (id: number) => req<Task>("POST", `/api/tasks/${id}/merge`, {}),
+  cancelMerge: (id: number) => req<void>("DELETE", `/api/tasks/${id}/merge`, {}),
 };
 
 export const ago = (ts: number | null) => {

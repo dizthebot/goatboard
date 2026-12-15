@@ -83,6 +83,8 @@ const es = {
     leaseExpired: "plazo caducado",
     handled: "marcada como atendida",
     pr: "abrió la pull request",
+    merge: (s: string | null): string =>
+      s === "requested" ? "pidió un merge" : s === "approved" ? "aprobó el merge" : s === "merged" ? "mergeó la pull request" : "canceló el merge",
     commented: (body: string) => `comentó: ${body}`,
     started: (kind: Run["kind"]) => `empezó a ${kind === "review" ? "revisar" : kind === "mention" ? "responder" : "trabajar"}`,
     ended: (status: string, cost: string) => `terminó (${status})${cost}`,
@@ -182,7 +184,22 @@ const es = {
   themeShort: { light: "Claro", system: "Sistema", dark: "Oscuro" } as Record<ThemePref, string>,
   dailyBudget: "Presupuesto diario",
   pullRequests: "Pull requests",
-  prMode: { off: "No", open: "Abrir" } as Record<PrMode, string>,
+  prMode: { off: "No", open: "Abrir", ask: "Preguntar", auto: "Auto" } as Record<PrMode, string>,
+  prModeHint: {
+    off: "Las ramas se quedan en tu máquina.",
+    open: "Abre la PR al pasar a Revisión. Nadie mergea.",
+    ask: "Abre la PR; un agente con permiso pide el merge y tú lo apruebas.",
+    auto: "Abre la PR; un agente con permiso pide el merge y se hace al pasar la CI.",
+  } as Record<PrMode, string>,
+  mergeLabel: "Merge",
+  mergeState: (s: "requested" | "approved" | "merged", by: string, sha: string) =>
+    s === "requested" ? `${by} pide mergear ${sha}` : s === "approved" ? `Esperando la CI para mergear ${sha}` : `Mergeado (${sha})`,
+  approveMerge: "Aprobar merge",
+  cancelMerge: "Cancelar",
+  mergeNow: "Mergear",
+  mergeNowTip: "Mergea la PR de esta tarea cuando pase la CI",
+  canMerge: "Puede pedir merges",
+  canMergeHint: "Al aprobar una revisión, pide al tablero que mergee la PR (según el modo de Ajustes → GitHub)",
   prModeTitle: "Al pasar una tarea a Revisión, el tablero sube su rama board/task-N y abre una pull request con tus credenciales de gh",
   pullRequest: "Pull request",
   newAgent: "Nuevo agente",
@@ -315,6 +332,14 @@ const en: Dict = {
     leaseExpired: "claim expired",
     handled: "marked as handled",
     pr: "opened the pull request",
+    merge: (s) =>
+      s === "requested"
+        ? "asked for a merge"
+        : s === "approved"
+          ? "approved the merge"
+          : s === "merged"
+            ? "merged the pull request"
+            : "called off the merge",
     commented: (body) => `commented: ${body}`,
     started: (kind) => `started ${kind === "review" ? "reviewing" : kind === "mention" ? "replying" : "working"}`,
     ended: (status, cost) => `finished (${status})${cost}`,
@@ -411,7 +436,22 @@ const en: Dict = {
   themeShort: { light: "Light", system: "System", dark: "Dark" },
   dailyBudget: "Daily budget",
   pullRequests: "Pull requests",
-  prMode: { off: "Off", open: "Open" },
+  prMode: { off: "Off", open: "Open", ask: "Ask me", auto: "Auto" },
+  prModeHint: {
+    off: "Branches stay on your machine.",
+    open: "Opens the pull request when a task reaches Review. Nobody merges.",
+    ask: "Opens the pull request; an agent allowed to merge asks, and you approve.",
+    auto: "Opens the pull request; an agent allowed to merge asks, and it merges once checks pass.",
+  },
+  mergeLabel: "Merge",
+  mergeState: (s, by, sha) =>
+    s === "requested" ? `${by} asks to merge ${sha}` : s === "approved" ? `Waiting for checks to merge ${sha}` : `Merged (${sha})`,
+  approveMerge: "Approve merge",
+  cancelMerge: "Call off",
+  mergeNow: "Merge",
+  mergeNowTip: "Merge this task's pull request once its checks pass",
+  canMerge: "Can ask for merges",
+  canMergeHint: "When it approves a review, it asks the board to merge the pull request (as set in Settings → GitHub)",
   prModeTitle: "When a task reaches Review, the board pushes its board/task-N branch and opens a pull request with your gh credentials",
   pullRequest: "Pull request",
   newAgent: "New agent",

@@ -61,7 +61,8 @@ make test
   `bus` so the UI and the runner react; keep that when you add one.
 - Agents never push or merge, and never get `gh`. Only `github.ts` talks to GitHub,
   with the person's credentials, for a task's own `board/task-N` branch, and
-  only when the `pull_requests` setting allows it.
+  only when the `pull_requests` setting allows it. Agents can only ask for a
+  merge (`merge_task`); keep every check in `requestMerge`/`mergeOne`, server-side.
 - The server only listens on 127.0.0.1 and rejects other `Host` headers. Do not
   loosen that: the API can start processes on this machine.
 - Tests that import `db.ts` set `process.env.BOARD_DB` to a temporary file

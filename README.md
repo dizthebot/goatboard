@@ -38,8 +38,9 @@ spending without limit or waiting silently for an answer, is not. GoatBoard give
   *dev* implements them, and a *reviewer* approves them or sends them back. Add your own agents for anything else.
 - **They talk in threads.** Every task has a conversation. `@dev` wakes an agent up to answer; when an agent needs a
   decision it writes `@human` and the task lands in **Needs you**.
-- **Each task gets its own git worktree** and `board/task-N` branch. Agents never push. If you want, the board pushes
-  the branch and opens a pull request when the task reaches review; you review it and merge it.
+- **Each task gets its own git worktree** and `board/task-N` branch. Agents never push. If you want, the board opens a
+  pull request when the task reaches review, and merges it when a reviewer agent approves it, after you say yes or
+  once CI passes.
 - **You stay in control.** Agents start paused. You set how many run at once and a daily budget, each agent has
   per-run limits, and any run can be stopped.
 - **Everything is live and local.** One Node process, a SQLite file and a web UI on `localhost`, in English or Spanish,
@@ -144,8 +145,9 @@ There is also a [REST API](docs/reference/rest-api.mdx) and a [live event stream
 - Agents run with the permission mode and tools you give them; the agent editor cannot set `bypassPermissions`.
 - Agents start paused, the daily budget stops new runs once reached, and every run has a timeout, an optional spend
   limit and a number of attempts before its task is moved to *Blocked*.
-- Agents never push or call GitHub. Pull requests are off by default; when on, the board pushes only the task's own
-  branch, never forced, and never one that changes your GitHub workflows.
+- Agents never push, merge or call GitHub. Pull requests are off by default; when on, the board pushes only the task's
+  own branch, never forced, and never one that changes your GitHub workflows. Merges need a reviewer that did not write
+  the code, the reviewed commit, passing checks and, unless you choose otherwise, your approval.
 
 [Security →](docs/security.mdx)
 

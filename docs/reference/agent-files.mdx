@@ -32,6 +32,7 @@ You are the reviewer. You review tasks in the "review" column.
 | `description` | empty | One line on what the agent is for. Returned by `list_agents`; the planner uses it to choose an assignee. |
 | `picks` | `todo` | The column it takes work from: `todo` or `review`. Any other value means `todo`. |
 | `unassigned` | `false` | With `picks: todo`, also take tasks with no assignee. |
+| `can_merge` | `false` | May ask the board to merge a pull request it approved (`board.merge_task`). Only matters for agents with `picks: review`, and only when merging is turned on. See [Pull requests](/guides/pull-requests#merging). |
 | `engine` | `claude` | `claude` (Claude Code) or `codex` (OpenAI Codex). Any other value means `claude`. See [Codex agents](/guides/codex). |
 | `model` | the CLI's default | Passed as `--model`: for Claude, an alias such as `sonnet`, `opus`, `haiku`, or a model id; for Codex, a model id. |
 | `sandbox` | from `permission_mode` | Codex only: `read-only` or `workspace-write`. Without it, `workspace-write` if `permission_mode` is `acceptEdits`, `read-only` otherwise. |
@@ -48,7 +49,7 @@ The body, trimmed, is passed with `--append-system-prompt`. An empty body adds n
 
 - Only `key: value` lines are read; a value may be wrapped in single or double quotes, which are removed.
 - Unknown keys are ignored.
-- `true` is the only value that turns `unassigned` or `enabled` on; anything else is `false`.
+- `true` is the only value that turns `unassigned`, `can_merge` or `enabled` on; anything else is `false`.
 - A file without a frontmatter block or without `name`, or with a value outside the [limits](#limits), is skipped,
   and the error is printed in the server's output.
 - Files are read in alphabetical order, which is also the order in which the runner offers agents work.

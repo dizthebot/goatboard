@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
-import { resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import * as board from "./db.ts";
 
@@ -12,9 +12,19 @@ import * as board from "./db.ts";
 
 const exec = promisify(execFile);
 
-/** What the board does on GitHub: nothing, or open a pull request when a task reaches review. */
-export const PR_MODES = ["off", "open"] as const;
+/**
+ * What the board does on GitHub: nothing; open a pull request when a task reaches review; also merge it when an
+ * agent allowed to asks, after the person approves (ask) or as soon as its checks pass (auto).
+ */
+export const PR_MODES = ["off", "open", "ask", "auto"] as const;
 export type PrMode = (typeof PR_MODES)[number];
+export const prMode = (): PrMode => board.getSetting<{ pull_requests?: PrMode }>("runner", {}).pull_requests ?? "off";
+const merging = () => prMode() === "ask" || prMode() === "auto";
+
+/** How long an approved merge waits for its checks before the board gives up and asks the person. */
+const CHECKS_TIMEOUT_MS = 60 * 60_000;
+
+const WORKTREES = resolve(import.meta.dirname, "..", ".worktrees");
 
 /** Files a pushed branch may not change: a workflow on a pushed branch runs with the repository's secrets. */
 const PROTECTED = [/^\.github\/workflows\//, /^\.github\/actions\//];
@@ -43,6 +53,12 @@ export function rootOf(taskId: number): board.Task {
   let t = board.getTask(taskId) as board.Task;
   while (t.parent_id) t = board.getTask(t.parent_id) as board.Task;
   return t;
+}
+
+/** The folder of a top-level task's worktree (see the runner's prepareWorkdir). */
+export function worktreeOf(root: Pick<board.Task, "id" | "workdir">): string | null {
+  if (!root.workdir) return null;
+  return join(WORKTREES, `${basename(resolve(root.workdir.replace(/^~(?=\/|$)/, homedir())))}-task-${root.id}`);
 }
 
 /** The repository a tree works in, or null when it has none (no working directory, or not a git repository). */
@@ -135,4 +151,164 @@ export function syncPr(rootId: number): Promise<Pr | null> {
   queue.set(rootId, next);
   next.finally(() => queue.get(rootId) === next && queue.delete(rootId)).catch(() => {});
   return next;
+}
+
+// ---------- merging ----------
+
+const short = (sha: string | null) => (sha ?? "").slice(0, 7);
+
+/**
+ * An agent (or the person) asks for a top-level task's pull request to be merged. Everything that can be checked
+ * now is checked now, and the answer says what is wrong; the merge itself happens later, in processMerges, once the
+ * person approves (ask mode; the person's own request counts as approval) and the pull request's checks pass.
+ * The commit merged is the one the branch points at now: the one that was reviewed.
+ */
+export async function requestMerge(taskId: number, agent: string, opts: { trusted: boolean }, note?: string) {
+  if (!merging()) throw new board.BoardError('merging is off: the person can turn it on in Settings → GitHub ("ask" or "auto")', 403);
+  const t = board.getTask(taskId);
+  if (t.parent_id)
+    throw new board.BoardError(
+      `task ${taskId} is a subtask: merge its top-level task #${rootOf(taskId).id}, whose pull request has the whole branch`,
+    );
+  if (t.status !== "review") throw new board.BoardError(`task ${taskId} is ${t.status}: only a task in review can be merged`, 409);
+  if (t.merge_state === "requested" || t.merge_state === "approved")
+    throw new board.BoardError(`a merge of task ${taskId} is already ${t.merge_state}`, 409);
+  const tree = board.subtreeIds(taskId);
+  if (!opts.trusted) {
+    if (t.claimed_by !== agent) throw new board.BoardError(`claim task ${taskId} for review before merging it`, 409);
+    if (board.workedOn(agent, tree)) throw new board.BoardError(`${agent} worked on task ${taskId}: another agent has to review and merge it`, 403);
+  }
+  const open = tree.filter((id) => id !== taskId && board.getTask(id).status !== "done");
+  if (open.length) throw new board.BoardError(`subtasks not done yet: ${open.map((id) => `#${id}`).join(", ")}`, 409);
+  const repo = await repoOf(t);
+  if (!repo) throw new board.BoardError(`task ${taskId} is not on a git repository`);
+  const branch = branchOf(taskId);
+  let sha: string;
+  try {
+    sha = await git(repo, ["rev-parse", "--verify", `refs/heads/${branch}`]);
+  } catch {
+    throw new board.BoardError(`${branch} does not exist`, 409);
+  }
+  const wt = worktreeOf(t);
+  if (wt && existsSync(wt) && (await git(wt, ["status", "--porcelain"])))
+    throw new board.BoardError(`the worktree has uncommitted changes: commit or discard them first (${wt})`, 409);
+
+  const approved = opts.trusted || prMode() === "auto";
+  board.setMerge(taskId, { state: approved ? "approved" : "requested", by: agent, sha }, agent);
+  const what = `${t.pr_url ?? branch} at ${short(sha)}${note ? `: ${note}` : ""}`;
+  board.addMessage(
+    taskId,
+    agent,
+    approved
+      ? `Merge requested for ${what}. The board merges it once its checks pass.`
+      : `@human I ask to merge ${what}. Approve it from the task, or call it off.`,
+  );
+  void processMerges();
+  return { merge_state: approved ? "approved" : "requested", sha };
+}
+
+/** The person approves a requested merge. */
+export function approveMerge(taskId: number, actor = "human") {
+  const t = board.getTask(taskId);
+  if (t.merge_state !== "requested") throw new board.BoardError(`task ${taskId} has no merge waiting for approval`, 409);
+  board.setMerge(taskId, { state: "approved", by: t.merge_by ?? undefined, sha: t.merge_sha ?? undefined }, actor);
+  board.addMessage(taskId, actor, `Approved the merge of ${short(t.merge_sha)}.`);
+  board.markHandled(taskId, actor);
+  void processMerges();
+}
+
+/** Calls off a requested or approved merge; the task stays in review. */
+export function cancelMerge(taskId: number, actor = "human") {
+  const t = board.getTask(taskId);
+  if (t.merge_state !== "requested" && t.merge_state !== "approved") throw new board.BoardError(`task ${taskId} has no merge pending`, 409);
+  board.setMerge(taskId, null, actor);
+  board.addMessage(taskId, actor, "Called off the merge.");
+}
+
+/** Ends a merge that cannot go ahead: the task moves on with the reason in its thread. */
+function fail(t: board.Task, status: board.Status, reason: string) {
+  board.setMerge(t.id, null);
+  board.updateTask(t.id, { status }, "system", `merge of ${short(t.merge_sha)} stopped: ${reason}`);
+}
+
+/** The state of a pull request's checks: gh exits non-zero while any is pending or failing, with the list on stdout. */
+async function checks(repo: string, n: number): Promise<{ name: string; bucket: string }[]> {
+  try {
+    const { stdout } = await exec("gh", ["pr", "checks", String(n), "--json", "name,bucket"], {
+      cwd: repo,
+      env: { ...ENV, PATH: process.env.PATH },
+      timeout: 120_000,
+    });
+    return JSON.parse(stdout || "[]");
+  } catch (e) {
+    const err = e as { stdout?: string; stderr?: string };
+    if (/no checks reported/i.test(err.stderr ?? "")) return [];
+    if (err.stdout?.trim().startsWith("[")) return JSON.parse(err.stdout);
+    throw new Error(`gh pr checks: ${(err.stderr ?? "").trim().split("\n").pop()}`);
+  }
+}
+
+async function mergeOne(t: board.Task) {
+  const repo = await repoOf(t);
+  if (!repo) return fail(t, "blocked", "@human the task is no longer on a git repository");
+  const branch = branchOf(t.id);
+  const now = await git(repo, ["rev-parse", "--verify", `refs/heads/${branch}`]).catch(() => "");
+  if (now !== t.merge_sha) return fail(t, "review", `${branch} changed since the merge was asked for (now ${short(now)}): it needs another review`);
+  const pr = await syncPr(t.id);
+  if (!pr) return fail(t, "blocked", "@human there is no pull request to merge (see the messages above)");
+  const view = JSON.parse(await gh(repo, ["pr", "view", String(pr.number), "--json", "headRefOid,mergeable,state"])) as {
+    headRefOid: string;
+    mergeable: string;
+    state: string;
+  };
+  if (view.state !== "OPEN") return fail(t, "blocked", `@human pull request ${pr.url} is ${view.state.toLowerCase()}`);
+  if (view.headRefOid !== t.merge_sha) return fail(t, "review", `the pull request's head is ${short(view.headRefOid)}, not the reviewed commit`);
+  if (view.mergeable === "CONFLICTING") return fail(t, "blocked", `@human ${pr.url} conflicts with its base branch`);
+  const list = await checks(repo, pr.number);
+  const failed = list.filter((c) => c.bucket === "fail" || c.bucket === "cancel");
+  if (failed.length) return fail(t, "todo", `checks failed on ${pr.url}: ${failed.map((c) => c.name).join(", ")}`);
+  if (view.mergeable === "UNKNOWN" || list.some((c) => c.bucket === "pending")) {
+    if (Date.now() - (t.merge_at ?? 0) > CHECKS_TIMEOUT_MS) fail(t, "blocked", `@human the checks of ${pr.url} were still pending after an hour`);
+    return; // try again on the next pass
+  }
+  // --match-head-commit: GitHub refuses if the head moved since the checks above; never --admin, so branch protection holds
+  await gh(repo, ["pr", "merge", String(pr.number), "--squash", "--match-head-commit", t.merge_sha!]);
+  board.setMerge(t.id, { state: "merged" });
+  board.updateTask(t.id, { status: "done" }, "system", `merged ${pr.url} (${short(t.merge_sha)})`);
+  const wt = worktreeOf(t);
+  if (wt && existsSync(wt)) await git(repo, ["worktree", "remove", wt]).catch(() => {});
+}
+
+let processing: Promise<void> | null = null;
+let again = false;
+
+/**
+ * Merges every approved request whose pull request is ready; the rest wait for the next pass. One pass at a time:
+ * a call during a pass makes another one follow it, and its promise settles after that one.
+ */
+export function processMerges(): Promise<void> {
+  if (processing) {
+    again = true;
+    return processing;
+  }
+  processing = (async () => {
+    // start after `processing` is set, or a pass with nothing to await would end before it and leave it set
+    await null;
+    try {
+      do {
+        again = false;
+        if (!merging()) return;
+        for (const t of board.approvedMerges()) {
+          try {
+            await mergeOne(t);
+          } catch (e) {
+            fail(t, "blocked", `@human ${(e as Error).message}`);
+          }
+        }
+      } while (again);
+    } finally {
+      processing = null;
+    }
+  })();
+  return processing;
 }

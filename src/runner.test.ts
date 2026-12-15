@@ -76,7 +76,7 @@ describe("settings", () => {
   test("pull requests are off until the person turns them on, and only known modes are accepted", () => {
     assert.equal(getSettings().pull_requests, "off");
     assert.equal(setSettings({ pull_requests: "open" }).pull_requests, "open");
-    assert.throws(() => setSettings({ pull_requests: "always" as never }), /pull_requests must be one of: off, open/);
+    assert.throws(() => setSettings({ pull_requests: "always" as never }), /pull_requests must be one of: off, open, ask, auto/);
     setSettings({ pull_requests: "off" });
   });
 });

@@ -1,15 +1,23 @@
 ---
 title: "Pull requests"
-description: "Let the board push a task's branch and open its pull request on GitHub when the work reaches review."
+description: "Let the board open a pull request for each task's branch, and merge it when a reviewer agent asks."
 ---
 
 Every task on a git repository has its own branch, `board/task-N` (see
 [Working directories](/concepts/working-directories)). By default that branch stays on your machine. Turn on
 **Pull requests** and the board pushes it and opens a pull request when the task reaches *Review*, so the review can
-happen on GitHub as well as on the board.
+happen on GitHub as well as on the board. Go one step further and a reviewer agent can also get the pull request
+merged, with your approval or on its own once the checks pass.
 
-Agents never push or call GitHub themselves. The board does it, with your own `gh` login, for the task's own branch
-only.
+Agents never push, merge or call GitHub themselves. They ask, and the board does it, with your own `gh` login, for
+the task's own branch only, after checks that no agent can skip.
+
+| Pull requests | What the board does |
+|---|---|
+| **Off** (default) | Nothing. Branches stay on your machine. |
+| **Open** | Pushes the branch and opens its pull request when a task reaches *Review*. Nobody merges. |
+| **Ask me** | Opens the pull request, and merges it when an agent allowed to merge asks and you approve. |
+| **Auto** | Opens the pull request, and merges it when an agent allowed to merge asks, as soon as its checks pass. |
 
 ## Set it up
 
@@ -25,8 +33,8 @@ only.
     default branch.
   </Step>
   <Step title="Turn it on">
-    In **Settings**, under **GitHub**, set **Pull requests** to **Open**. It is off on a new board. The setting is
-    `pull_requests` in `PATCH /api/runner`.
+    In **Settings**, under **GitHub**, set **Pull requests** to **Open**, **Ask me** or **Auto**. It is off on a new
+    board. The setting is `pull_requests` (`off`, `open`, `ask`, `auto`) in `PATCH /api/runner`.
   </Step>
 </Steps>
 
@@ -50,8 +58,67 @@ shows up in **Needs you**.
 
 Only committed work is pushed. The dev agent commits in the worktree; anything left uncommitted stays on your machine.
 
+## Merging
+
+With **Ask me** or **Auto**, a reviewer agent that approves a top-level task asks the board to merge it, with the
+`board.merge_task` tool, instead of setting it to *Done*. Only agents whose file says `can_merge: true` may ask; it is
+off for every agent, including the default reviewer, until you turn it on in the agent editor (**Can ask for
+merges**) or in the file.
+
+<Steps>
+  <Step title="The agent asks">
+    The board checks, there and then, that:
+
+    - the task is a **top-level task** in *Review* (its pull request has the whole branch, subtasks included), and
+      every subtask is *Done*;
+    - the agent **claimed it for review** and **did no work on it** or its subtasks: whoever built something does not
+      merge it;
+    - the worktree has **no uncommitted changes**.
+
+    If anything is wrong, the agent gets the reason and nothing happens. Otherwise the board records the commit the
+    branch points at, the one the agent reviewed, and releases the agent's claim. The task stays in *Review*, and
+    no agent can claim it while the merge is pending.
+  </Step>
+  <Step title="You approve (Ask me)">
+    The request appears in **Needs you**. Open the task and choose **Approve merge**, or **Call off**. In **Auto**
+    this step is skipped.
+  </Step>
+  <Step title="The board merges">
+    Every 30 seconds, and right after an approval, the board looks at each approved merge:
+
+    - It pushes the branch and makes sure the pull request exists.
+    - It merges only if the branch, and the pull request's head, are **still the reviewed commit**. A commit
+      added after the review sends the task back to *Review*, for another one.
+    - It waits while checks are **pending**, for up to an hour.
+    - It merges with `gh pr merge --squash --match-head-commit <sha>`, so GitHub refuses if the head moved in the
+      meantime. Never with `--admin`: your branch protection rules still apply.
+
+    Once merged, the task moves to *Done* and its worktree is removed.
+  </Step>
+</Steps>
+
+When a merge cannot go ahead, the board stops it, says why in the thread, and moves the task on:
+
+| What happened | The task goes to |
+|---|---|
+| A check failed | *To do*, so the dev fixes it. |
+| The branch changed after the review | *Review*, for another review. |
+| Conflicts with the base branch, checks pending for over an hour, a closed pull request, or GitHub refused the merge | *Blocked*, mentioning `@human`. |
+
+You can also merge a task yourself from its details with **Merge**, which works on any top-level task in *Review* and
+needs no approval: the board still waits for the checks and merges the current commit. **Call off**, or moving the
+task out of *Review*, cancels a pending merge. Setting **Pull requests** back to **Off** or **Open** holds every
+pending merge until you turn merging on again.
+
+<Warning>
+  A merge is only as safe as what guards it. Before choosing **Auto**, give the repository CI that runs the tests and
+  branch protection that requires it, so that "checks pass" means something. Without checks, the board merges as soon
+  as the request is approved.
+</Warning>
+
 ## What agents can and cannot do
 
+- **Agents only ask.** `board.merge_task` is the only way an agent takes part in a merge, and the board decides.
 - **Claude Code agents** never get `git push` or `gh`, whatever their allowed tools say: they are on the list of tools
   no agent gets. See [Security](/security).
 - **Codex agents** cannot reach the network from their sandbox, so they cannot push either.
@@ -61,4 +128,4 @@ Only committed work is pushed. The dev agent commits in the worktree; anything l
 ## Turning it off
 
 Set **Pull requests** back to **Off**. Branches and pull requests already on GitHub stay as they are; the board just
-stops pushing.
+stops pushing, and merges that were pending wait until you turn merging on again or call them off.

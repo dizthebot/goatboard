@@ -4,6 +4,7 @@ import { z } from "zod";
 import { AGENTS_DIR, type AgentState, agentSummaries, loadAgents } from "./agents.ts";
 import type { Caller } from "./auth.ts";
 import * as board from "./db.ts";
+import { requestMerge } from "./github.ts";
 
 const ok = (data: unknown) => ({ content: [{ type: "text" as const, text: typeof data === "string" ? data : JSON.stringify(data, null, 2) }] });
 const fail = (e: unknown) => ({ isError: true, content: [{ type: "text" as const, text: e instanceof Error ? e.message : String(e) }] });
@@ -11,7 +12,7 @@ const wrap =
   <A>(fn: (a: A) => unknown) =>
   async (a: A) => {
     try {
-      return ok(fn(a));
+      return ok(await fn(a));
     } catch (e) {
       return fail(e);
     }
@@ -22,6 +23,8 @@ const type = z.enum(board.TASK_TYPES);
 
 /** Whether an agent may approve work: only agents that take it from the Review column. */
 const isReviewer = (agent: string) => loadAgents(AGENTS_DIR).some((a) => a.name === agent && a.picks === "review");
+/** Whether an agent may ask for merges: `can_merge: true` in its agent file. */
+const canMerge = (agent: string) => loadAgents(AGENTS_DIR).some((a) => a.name === agent && a.can_merge);
 
 /**
  * What an agent run may do to a task's status, on top of the board's own rules:
@@ -146,6 +149,20 @@ Never leave a task you claimed in in_progress when you stop.`,
       // subtasks inherit the parent's working directory
       const workdir = a.parent_id ? board.getTask(a.parent_id).workdir : null;
       return board.createTask({ ...a, workdir: a.workdir ?? workdir }, agent);
+    }),
+  );
+
+  s.registerTool(
+    "merge_task",
+    {
+      description:
+        "Ask the board to merge a reviewed top-level task's pull request (only for agents allowed to merge, on a task you claimed for review and did not work on). The board checks everything, waits for the person's approval if they require it and for the pull request's checks, merges the commit you reviewed, and marks the task done. Do not set the task to done yourself.",
+      inputSchema: { id: z.number().int(), note: z.string().optional().describe("why it is ready: recorded in the thread") },
+    },
+    wrap(async (a: { id: number; note?: string }) => {
+      if (!trusted && !canMerge(agent))
+        throw new board.BoardError(`${agent} may not merge: the person can set can_merge: true in its agent file`, 403);
+      return requestMerge(a.id, agent, { trusted }, a.note);
     }),
   );
 
