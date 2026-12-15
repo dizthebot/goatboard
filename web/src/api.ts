@@ -98,6 +98,7 @@ export interface ImportResult {
   dismissed: number;
   below_threshold: number;
   over_limit: number;
+  muted: number;
   verified: number[];
   gone: number[];
 }

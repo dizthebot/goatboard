@@ -75,27 +75,114 @@ const trufflehog = [
   .map((x) => JSON.stringify(x))
   .join("\n");
 
-const prowler = JSON.stringify([
-  {
-    status_code: "FAIL",
-    severity: "High",
-    severity_id: 4,
-    message: "S3 bucket acme-logs is public",
-    metadata: { event_code: "s3_bucket_public_access", product: { name: "Prowler" } },
+/**
+ * One finding as Prowler writes it with `-M json-ocsf` (prowler/lib/outputs/ocsf/ocsf.py): a Detection Finding with
+ * everything Prowler fills in, so the parser is tested against the real shape and not only the fields it reads.
+ */
+function prowlerFinding(o: {
+  check: string;
+  title: string;
+  status?: "FAIL" | "PASS" | "MANUAL";
+  muted?: boolean;
+  severity?: "Critical" | "High" | "Medium" | "Low" | "Informational";
+  provider?: string;
+  account?: string;
+  region?: string;
+  resource?: string;
+  references?: string[];
+}) {
+  const provider = o.provider ?? "aws";
+  const account = o.account ?? "123456789012";
+  const region = o.region ?? "eu-west-1";
+  const resource = o.resource ?? `arn:aws:s3:::${o.check}`;
+  const name = resource.split(/[:/]/).pop();
+  const severityId = { Informational: 1, Low: 2, Medium: 3, High: 4, Critical: 5 }[o.severity ?? "High"];
+  const k8s = provider === "kubernetes";
+  return {
+    message: `${o.title}: ${name}`,
+    metadata: {
+      event_code: o.check,
+      product: { name: "Prowler", uid: "prowler", vendor_name: "Prowler", version: "5.16.0" },
+      profiles: k8s ? ["container", "datetime"] : ["cloud", "datetime"],
+      tenant_uid: "",
+      version: "1.5.0",
+    },
+    severity_id: severityId,
+    severity: o.severity ?? "High",
+    status: o.muted ? "Suppressed" : "New",
+    status_code: o.status ?? "FAIL",
+    status_detail: `${o.title}: ${name}`,
+    status_id: o.muted ? 3 : 1,
+    unmapped: {
+      related_url: "",
+      categories: ["internet-exposed"],
+      depends_on: [],
+      related_to: [],
+      additional_urls: [`https://hub.prowler.com/check/${o.check}`],
+      notes: "",
+      compliance: { "CIS-2.0": ["2.1.5"], "MITRE-ATTACK": ["T1530"] },
+      scan_id: "0193f4a0-0000-7000-8000-000000000000",
+      provider_uid: account,
+      provider,
+    },
+    activity_name: "Create",
+    activity_id: 1,
     finding_info: {
-      uid: "prowler-aws-s3_bucket_public_access-123-eu-west-1-acme-logs",
-      title: "Ensure S3 buckets are not publicly accessible",
-      desc: "Public buckets leak data.",
+      analytic: { category: "s3", name: o.title, type: "Rule", type_id: 1, uid: o.check },
+      created_time: 1765800000,
+      created_time_dt: "2026-12-15T12:00:00.000000Z",
+      desc: `${o.title}.`,
+      name,
+      title: o.title,
+      types: ["Software and Configuration Checks"],
+      uid: `prowler-${provider}-${o.check}-${account}-${region}-${name}`,
     },
-    resources: [{ uid: "arn:aws:s3:::acme-logs", region: "eu-west-1" }],
-    cloud: { provider: "aws", account: { uid: "123456789012" } },
-    remediation: {
-      desc: "Turn on Block Public Access.",
-      references: ["https://docs.aws.amazon.com/AmazonS3/latest/userguide/access-control-block-public-access.html"],
-    },
-  },
-  { status_code: "PASS", severity: "Low", metadata: { event_code: "iam_ok" }, finding_info: { uid: "p2", title: "fine" } },
-]);
+    resources: [
+      {
+        labels: ["env:prod"],
+        name,
+        uid: resource,
+        group: { name: "s3" },
+        type: "AwsS3Bucket",
+        data: { details: "", metadata: { Name: name } },
+        ...(k8s ? { namespace: region } : { cloud_partition: "aws", region }),
+      },
+    ],
+    category_name: "Findings",
+    category_uid: 2,
+    class_name: "Detection Finding",
+    class_uid: 2004,
+    ...(k8s
+      ? {}
+      : {
+          cloud: {
+            account: { name: "acme-prod", type: "AWS Account", type_id: 10, uid: account, labels: [] },
+            org: { name: "", uid: "" },
+            provider,
+            region,
+          },
+        }),
+    remediation: { desc: "Turn on Block Public Access.", references: o.references ?? [] },
+    risk_details: "Public buckets leak data.",
+    time: 1765800000,
+    time_dt: "2026-12-15T12:00:00.000000Z",
+    type_uid: 200401,
+    type_name: "Detection Finding: Create",
+  };
+}
+/** A report as Prowler writes it: an indented JSON array. */
+const prowlerReport = (...items: ReturnType<typeof prowlerFinding>[]) => JSON.stringify(items, null, 4);
+
+const prowler = prowlerReport(
+  prowlerFinding({
+    check: "s3_bucket_public_access",
+    title: "Ensure S3 buckets are not publicly accessible",
+    resource: "arn:aws:s3:::acme-logs",
+    references: ["https://docs.aws.amazon.com/AmazonS3/latest/userguide/access-control-block-public-access.html"],
+  }),
+  prowlerFinding({ check: "iam_ok", title: "fine", status: "PASS", severity: "Low" }),
+  prowlerFinding({ check: "iam_manual", title: "check by hand", status: "MANUAL", severity: "Low" }),
+);
 
 const nuclei = [
   {
@@ -170,8 +257,38 @@ describe("reading reports", () => {
   test("OCSF: only failed checks, with the resource as the place", () => {
     const ps = f.parseReport(prowler);
     assert.equal(ps.length, 1);
+    assert.equal(ps[0].tool, "Prowler");
+    assert.equal(ps[0].rule, "s3_bucket_public_access");
+    assert.equal(ps[0].title, "Ensure S3 buckets are not publicly accessible");
     assert.equal(ps[0].severity, "high");
     assert.match(ps[0].locations[0], /aws · 123456789012 · eu-west-1 · arn:aws:s3:::acme-logs/);
+    assert.match(ps[0].detail, /Public buckets leak data/);
+    assert.equal(ps[0].fix, "Turn on Block Public Access.");
+    assert.match(ps[0].link ?? "", /^https:\/\/docs\.aws\.amazon\.com\//);
+    assert.equal(ps[0].scope, "aws|123456789012");
+  });
+
+  test("OCSF from Prowler: Kubernetes has no cloud object, links fall back to the check's page, severities map", () => {
+    const [k8s] = f.parseReport(
+      prowlerReport(
+        prowlerFinding({
+          check: "apiserver_anonymous_requests",
+          title: "Ensure anonymous requests are not allowed",
+          provider: "kubernetes",
+          account: "prod-cluster",
+          region: "kube-system",
+          resource: "kube-apiserver-node1",
+          severity: "Critical",
+        }),
+      ),
+    );
+    assert.equal(k8s.locations[0], "kubernetes · prod-cluster · kube-system · kube-apiserver-node1");
+    assert.equal(k8s.scope, "kubernetes|prod-cluster");
+    assert.equal(k8s.severity, "critical");
+    assert.equal(k8s.link, "https://hub.prowler.com/check/apiserver_anonymous_requests");
+
+    const info = f.parseReport(prowlerReport(prowlerFinding({ check: "c", title: "t", severity: "Informational" })));
+    assert.equal(info[0].severity, "info");
   });
 
   test("clean: no secrets, no mentions, no control characters, bounded", () => {
@@ -482,5 +599,44 @@ describe("hostile reports", () => {
     f.importFindings({ report: codeql, workdir: "/repo/k" });
     const leaked = board.db.prepare("SELECT count(*) AS n FROM events WHERE payload LIKE '%findings_key%'").get() as { n: number };
     assert.equal(leaked.n, 0);
+  });
+});
+
+describe("Prowler scans", () => {
+  beforeEach(reset);
+  const bucket = (o: Partial<Parameters<typeof prowlerFinding>[0]> = {}) =>
+    prowlerFinding({ check: "s3_bucket_public_access", title: "Public bucket", resource: "arn:aws:s3:::acme-logs", ...o });
+
+  test("a muted finding never becomes a task, and is not taken for fixed", () => {
+    const r = f.importFindings({ report: prowlerReport(bucket(), bucket({ check: "s3_bucket_no_mfa_delete", muted: true })), workdir: "/cloud" });
+    assert.equal(r.total, 2);
+    assert.equal(r.created.length, 1);
+    assert.equal(r.muted, 1);
+
+    // muted after its task was done: still reported, so not verified
+    const [id] = r.created;
+    board.updateTask(id, { status: "done" });
+    const again = f.importFindings({ report: prowlerReport(bucket({ muted: true })), workdir: "/cloud" });
+    assert.deepEqual(again.verified, []);
+    assert.deepEqual(again.reopened, []);
+    assert.equal(again.muted, 1);
+    assert.equal(f.getFinding(id)?.verified_at, null);
+  });
+
+  test("a scan of one account says nothing about another; a clean scan of the same account verifies", () => {
+    const [a] = f.importFindings({ report: prowlerReport(bucket({ account: "111111111111" })), workdir: "/cloud" }).created;
+    const [b] = f.importFindings({ report: prowlerReport(bucket({ account: "222222222222" })), workdir: "/cloud" }).created;
+    assert.notEqual(a, b, "the same check on two accounts is two findings");
+    board.updateTask(a, { status: "done" });
+    assert.equal(f.getFinding(a)?.verified_at, null, "account B's scan did not verify account A");
+
+    // account B again: still nothing about A
+    const r1 = f.importFindings({ report: prowlerReport(bucket({ account: "222222222222" })), workdir: "/cloud" });
+    assert.deepEqual([r1.verified, r1.gone], [[], []]);
+
+    // account A, the check passing now: only passed checks in the report, and that verifies A
+    const r2 = f.importFindings({ report: prowlerReport(bucket({ account: "111111111111", status: "PASS" })), workdir: "/cloud" });
+    assert.deepEqual(r2.verified, [a]);
+    assert.deepEqual(r2.gone, []);
   });
 });

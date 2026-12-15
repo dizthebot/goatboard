@@ -77,6 +77,7 @@ export function importAsCaller(a: ImportArgs, agent: string, trusted: boolean) {
     res.created.length && `new: ${ids(res.created)}`,
     res.reopened.length && `reopened: ${ids(res.reopened)}`,
     res.over_limit && `${res.over_limit} over the limit, not imported`,
+    res.muted && `${res.muted} muted in the scanner`,
   ].filter(Boolean);
   board.addMessage(task.id, agent, `Imported a ${res.format} report: ${parts.join("; ")}. New findings wait in Backlog.`);
   return res;

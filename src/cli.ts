@@ -232,6 +232,7 @@ switch (cmd) {
     if (r.dismissed) console.log(`  dismissed earlier, left alone: ${r.dismissed}`);
     if (r.below_threshold) console.log(`  below --min-severity: ${r.below_threshold}`);
     if (r.over_limit) console.log(`  over --limit, not imported yet: ${r.over_limit}`);
+    if (r.muted) console.log(`  muted in the scanner (no task): ${r.muted}`);
     break;
   }
   case "findings": {

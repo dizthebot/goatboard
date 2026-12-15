@@ -139,12 +139,13 @@ const es = {
   readyHint: "Sin marcar, los hallazgos esperan en Backlog hasta que los muevas: nada se ejecuta (ni cuesta) por sorpresa.",
   minSeverity: "Desde",
   importBtn: "Importar",
-  importDone: (created: number, reopened: number, updated: number, skipped: number) =>
+  importDone: (created: number, reopened: number, updated: number, skipped: number, muted: number) =>
     [
       `${created} ${created === 1 ? "tarea nueva" : "tareas nuevas"}`,
       reopened && `${reopened} reabiertas`,
       updated && `${updated} ya en el tablero`,
       skipped && `${skipped} omitidas`,
+      muted && `${muted} silenciadas en el escáner`,
     ]
       .filter(Boolean)
       .join(" · "),
@@ -469,12 +470,13 @@ const en: Dict = {
   readyHint: "Unchecked, the findings wait in Backlog until you move them: nothing runs, or costs, by surprise.",
   minSeverity: "From",
   importBtn: "Import",
-  importDone: (created, reopened, updated, skipped) =>
+  importDone: (created, reopened, updated, skipped, muted) =>
     [
       `${created} new ${created === 1 ? "task" : "tasks"}`,
       reopened && `${reopened} reopened`,
       updated && `${updated} already on the board`,
       skipped && `${skipped} skipped`,
+      muted && `${muted} muted in the scanner`,
     ]
       .filter(Boolean)
       .join(" · "),

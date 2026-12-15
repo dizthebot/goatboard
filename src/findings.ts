@@ -36,6 +36,13 @@ export interface Parsed {
   link: string | null;
   /** what identifies the finding across scans, before it is hashed */
   key: string;
+  /**
+   * what the scan covered, when one report covers only part of what a tool sees: a cloud account. A later scan of
+   * another account must not make this one's findings look fixed. Null when the folder is all there is.
+   */
+  scope: string | null;
+  /** muted in the scanner (a Prowler mutelist): still there, so not fixed, but the person chose not to act on it */
+  muted?: boolean;
 }
 
 /** The board's priorities are none, low, medium and urgent. */
@@ -184,6 +191,7 @@ function fromSarif(doc: any): Parsed[] {
         fix: clean(obj(rule.help).text ?? obj(rule.fullDescription).text, 800),
         link: safeLink(rule.helpUri),
         key: fp ?? `${firstUri}|${message}`,
+        scope: null,
       });
     }
   }
@@ -215,27 +223,59 @@ function fromTrufflehog(items: any[]): Parsed[] {
       fix: "",
       link: null,
       key: raw ? `secret|${detector}|${raw}` : `place|${detector}|${where}`,
+      scope: null,
     };
   });
 }
 
 const OCSF_SEVERITY: Record<number, Severity> = { 1: "info", 2: "low", 3: "medium", 4: "high", 5: "critical", 6: "critical" };
 
+const OCSF_SUPPRESSED = 3;
+const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : v == null ? [] : [v]);
+
+/**
+ * The provider and account an OCSF finding is about. Prowler writes them in `cloud`, except for Kubernetes, which has
+ * no `cloud`: there the cluster is only in `unmapped.provider_uid`, and the namespace in the resource.
+ */
+function ocsfAccount(item: unknown): { provider: string; account: string } {
+  const it = obj(item);
+  const cloud = obj(it.cloud);
+  const unmapped = obj(it.unmapped);
+  return {
+    provider: str(cloud.provider || unmapped.provider),
+    account: str(obj(cloud.account).uid || unmapped.provider_uid),
+  };
+}
+
+const ocsfScope = (it: unknown): string | null => {
+  const { provider, account } = ocsfAccount(it);
+  return account ? `${provider}|${account}` : null;
+};
+
+/**
+ * OCSF Detection Findings, as Prowler writes them (`-M json-ocsf`: a JSON array) and other tools do. Only failed checks
+ * are findings. A failed check muted by the person (Prowler's mutelist: `status` Suppressed) is still read, so that
+ * the board knows it is there and does not take it for fixed, but it never becomes a task.
+ */
 function fromOcsf(items: any[]): Parsed[] {
   const out: Parsed[] = [];
   for (const it of items) {
-    const status = str(it.status_code ?? it.status).toUpperCase();
-    if (status === "PASS" || status === "MANUAL" || status === "SUPPRESSED" || status === "RESOLVED") continue;
+    const code = str(it.status_code).toUpperCase();
+    const status = str(it.status).toUpperCase();
+    const muted = status === "SUPPRESSED" || Number(it.status_id) === OCSF_SUPPRESSED;
+    // OCSF without status_code has only `status`: New, In Progress, Suppressed or Resolved
+    if (code === "PASS" || code === "MANUAL" || (!code && status === "RESOLVED")) continue;
     const info = obj(it.finding_info);
     const meta = obj(it.metadata);
-    const res = obj((Array.isArray(it.resources) ? it.resources : [])[0]);
+    const res = obj(list(it.resources)[0]);
     const cloud = obj(it.cloud);
+    const unmapped = obj(it.unmapped);
     const tool = clean(obj(meta.product).name, 60) || "OCSF";
-    const rule = clean(meta.event_code ?? (info.types ?? [])[0] ?? it.class_name, 200) || "finding";
-    const account = str(obj(cloud.account).uid);
-    const region = str(res.region ?? cloud.region);
-    const resource = str(res.uid ?? res.name) || "(no resource)";
-    const where = clean([cloud.provider, account, region, resource].filter(Boolean).join(" · "), 300);
+    const rule = clean(meta.event_code ?? list(info.types)[0] ?? it.class_name, 200) || "finding";
+    const { provider, account } = ocsfAccount(it);
+    const region = str(res.region || cloud.region || res.namespace);
+    const resource = str(res.uid || res.name) || "(no resource)";
+    const where = clean([provider, account, region, resource].filter(Boolean).join(" · "), 300);
     const rem = obj(it.remediation);
     out.push({
       tool,
@@ -247,8 +287,11 @@ function fromOcsf(items: any[]): Parsed[] {
       locations: [where],
       detail: clean([info.desc, it.status_detail, it.risk_details].filter(Boolean).join(" "), 1000),
       fix: clean(rem.desc, 800),
-      link: safeLink((rem.references ?? [])[0]),
+      // the first web link: Prowler's recommendation, else the check's documentation
+      link: [...list(rem.references), unmapped.related_url, ...list(unmapped.additional_urls)].map(safeLink).find(Boolean) ?? null,
       key: str(info.uid) || `${rule}|${account}|${region}|${resource}`,
+      scope: ocsfScope(it),
+      muted,
     });
   }
   return out;
@@ -272,6 +315,7 @@ function fromNuclei(items: any[]): Parsed[] {
       fix: clean(info.remediation, 800),
       link: safeLink((Array.isArray(info.reference) ? info.reference : [info.reference])[0]),
       key: `${template}|${where}|${matcher}`,
+      scope: null,
     };
   });
 }
@@ -317,13 +361,22 @@ export function detectFormat(values: unknown[]): Format {
   throw new board.BoardError("unknown report format: expected SARIF, trufflehog JSON, OCSF JSON (Prowler) or Nuclei JSON lines");
 }
 
+/** What a scan covered: a tool, and for some tools the part it looked at (see Parsed.scope). */
+interface Scanned {
+  tool: string;
+  scope: string | null;
+}
+
 /** The tools that ran, even when they found nothing: a clean scan verifies earlier fixes too. */
-function scannedWith(values: unknown[], format: Format): string[] {
-  if (format === "trufflehog" || format === "nuclei") return [format];
+function scannedWith(values: unknown[], format: Format): Scanned[] {
+  if (format === "trufflehog" || format === "nuclei") return [{ tool: format, scope: null }];
   if (format === "sarif")
-    return values.flatMap((v) => (Array.isArray(obj(v).runs) ? obj(v).runs : []).map((r: any) => clean(obj(obj(r.tool).driver).name, 60) || "SARIF"));
+    return values.flatMap((v) =>
+      (Array.isArray(obj(v).runs) ? obj(v).runs : []).map((r: any) => ({ tool: clean(obj(obj(r.tool).driver).name, 60) || "SARIF", scope: null })),
+    );
+  // every item names its account, passed checks too: a clean scan of an account verifies that account
   const items = values.length === 1 && Array.isArray(values[0]) ? (values[0] as unknown[]) : values;
-  return items.map((it) => clean(obj(obj(obj(it).metadata).product).name, 60) || "OCSF");
+  return items.map((it) => ({ tool: clean(obj(obj(obj(it).metadata).product).name, 60) || "OCSF", scope: ocsfScope(it) }));
 }
 
 /** Every finding in a report, with the copies it repeats merged into one. */
@@ -348,6 +401,8 @@ export function parseReport(text: string, format?: string): Parsed[] {
     else {
       for (const l of p.locations) if (!seen.locations.includes(l) && seen.locations.length < 50) seen.locations.push(l);
       if (rank(p.severity) < rank(seen.severity)) seen.severity = p.severity;
+      // muted only if every copy is
+      if (!p.muted) seen.muted = false;
     }
   }
   return [...byKey.values()];
@@ -419,6 +474,8 @@ export interface ImportResult {
   dismissed: number;
   below_threshold: number;
   over_limit: number;
+  /** muted in the scanner: no task for them, and not taken for fixed either */
+  muted: number;
   /** done, and this scan no longer reports them: the fix is verified */
   verified: number[];
   /** still open, but this scan no longer reports them */
@@ -452,6 +509,7 @@ export function importFindings(opts: ImportOptions, actor = "human"): ImportResu
     dismissed: 0,
     below_threshold: 0,
     over_limit: 0,
+    muted: 0,
     verified: [],
     gone: [],
   };
@@ -460,6 +518,13 @@ export function importFindings(opts: ImportOptions, actor = "human"): ImportResu
   const reported = new Set(all.map((p) => fingerprint(p, workdir)));
   // the most severe first, so a limit keeps what matters
   for (const p of [...all].sort((a, b) => rank(a.severity) - rank(b.severity))) {
+    if (p.muted) {
+      // still reported, so it stays in `reported` above and is neither verified nor gone; its task, if any, is left alone
+      res.muted++;
+      const known = findingRow(fingerprint(p, workdir));
+      if (known) board.db.prepare("UPDATE findings SET last_seen = ?, seen_count = seen_count + 1, gone_at = NULL WHERE id = ?").run(t, known.id);
+      continue;
+    }
     if (rank(p.severity) > rank(min)) {
       res.below_threshold++;
       continue;
@@ -496,16 +561,20 @@ export function importFindings(opts: ImportOptions, actor = "human"): ImportResu
     );
     board.db
       .prepare(
-        `INSERT INTO findings (task_id, fingerprint, tool, kind, rule, severity, cwe, location, first_seen, last_seen, workdir)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO findings (task_id, fingerprint, tool, kind, rule, severity, cwe, location, first_seen, last_seen, workdir, scope)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(task.id, fp, p.tool, p.kind, p.rule, p.severity, p.cwe, p.locations.join("\n") || "(unknown)", t, t, workdir);
+      .run(task.id, fp, p.tool, p.kind, p.rule, p.severity, p.cwe, p.locations.join("\n") || "(unknown)", t, t, workdir, p.scope);
     res.created.push(task.id);
   }
 
   // Findings this tool reported before in this folder and no longer does. A done one is verified fixed; an open one
   // may have been fixed some other way, or the scan was partial: say so once, and leave the decision to people.
-  const tools = [...new Set([...scannedWith(values, format), ...all.map((p) => p.tool)])];
+  // A finding with a scope (a cloud account) counts only when this scan covered that scope: importing account B's
+  // scan says nothing about account A.
+  const scanned = [...scannedWith(values, format), ...all];
+  const tools = [...new Set(scanned.map((s) => s.tool))];
+  const covered = new Set(scanned.map((s) => JSON.stringify([s.tool, s.scope])));
   if (tools.length && opts.verify !== false) {
     const earlier = board.db
       .prepare(
@@ -515,6 +584,7 @@ export function importFindings(opts: ImportOptions, actor = "human"): ImportResu
       .all(workdir, ...tools) as unknown as (board.Finding & { task_status: string })[];
     for (const f of earlier) {
       if (reported.has(f.fingerprint)) continue;
+      if (f.scope != null && !covered.has(JSON.stringify([f.tool, f.scope]))) continue;
       if (f.task_status === "done" && !f.verified_at) {
         board.db.prepare("UPDATE findings SET verified_at = ? WHERE id = ?").run(t, f.id);
         board.addMessage(f.task_id, "system", `${f.tool} no longer reports this finding: the fix is verified.`);

@@ -19,7 +19,7 @@ The format is detected from the report, so you rarely have to name it.
 |---|---|---|
 | **SARIF** | Semgrep, CodeQL, Bandit, gosec, Checkov, tfsec, KICS, Trivy, Grype, gitleaks, ZAP… anything that writes SARIF 2.1.0 | `code`, `dependency` (CVE and GHSA ids), `cloud` (infrastructure as code) or `secret`, by the tool and the rule |
 | **trufflehog** | `trufflehog … --json` | `secret` |
-| **OCSF** | Prowler (`-M json-ocsf`) and other cloud scanners that write OCSF findings | `cloud` |
+| **OCSF** | Prowler (`-M json-ocsf`, any provider: AWS, Azure, GCP, Kubernetes, M365, GitHub…) and other cloud scanners that write OCSF findings | `cloud` |
 | **Nuclei** | `nuclei … -jsonl` | `web` |
 
 Some ways to get a report:
@@ -32,6 +32,11 @@ trufflehog git file://. --json > trufflehog.json
 prowler aws -M json-ocsf -o reports
 nuclei -u http://localhost:3000 -jsonl -o nuclei.jsonl
 ```
+
+From a Prowler report, only failed checks become tasks: passed and manual ones are left out. A failed check you muted
+in Prowler (its mutelist) gets no task either, and the import counts it as **muted**; since Prowler still sees it, a
+task it already had is not taken for fixed. Each finding's place is the provider, the account (the cluster, for
+Kubernetes), the region or namespace and the resource.
 
 ## Import a report
 
@@ -89,7 +94,9 @@ importing the next scan:
 | Gone from the scan, and open | A note once: the scanner no longer reports it, so review it and close it if it is fixed. |
 
 "Gone" means that the same tool, scanning the same folder, no longer reports it, so **import full scans**: a scan of
-part of the repository would make the rest look fixed. A clean scan counts: SARIF and OCSF reports name their tool
+part of the repository would make the rest look fixed. For OCSF reports the account counts too: a Prowler scan of one
+account verifies that account's findings and says nothing about another's, so scanning your accounts one at a time is
+fine. Within an account, scan every region and service you imported before. A clean scan counts: SARIF and OCSF reports name their tool
 even with no findings, and an empty trufflehog or Nuclei report counts once you name its format
 (`--format nuclei`). A finding's state is `open`, `fixed` (done, not verified yet), `verified` or `dismissed`.
 

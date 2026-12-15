@@ -3084,7 +3084,13 @@ function ImportDialog({ onClose, onShow, guard }: { onClose: () => void; onShow:
           <div className="import-result">
             <b>{result.format.toUpperCase()}</b>
             <span>
-              {L.importDone(result.created.length, result.reopened.length, result.updated, result.below_threshold + result.over_limit)}
+              {L.importDone(
+                result.created.length,
+                result.reopened.length,
+                result.updated,
+                result.below_threshold + result.over_limit,
+                result.muted ?? 0,
+              )}
               {result.verified.length > 0 && ` · ${L.verifiedN(result.verified.length)}`}
             </span>
           </div>

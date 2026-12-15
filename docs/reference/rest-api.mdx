@@ -93,8 +93,9 @@ See [Security findings](/guides/security-findings).
 <ResponseField name="limit" type="integer">At most this many new tasks, the most severe first. Defaults to 100.</ResponseField>
 
 The answer has `format`, `total` (findings in the report), `created` and `reopened` (task ids), and the counts
-`updated` (already on the board), `dismissed` (dismissed earlier, left alone), `below_threshold` and `over_limit`, and
-`verified` and `gone` (task ids this tool reported before in this folder and no longer does: done ones are verified,
+`updated` (already on the board), `dismissed` (dismissed earlier, left alone), `below_threshold`, `over_limit` and
+`muted` (muted in the scanner, such as a Prowler mutelist: no task, and not taken for fixed), and `verified` and `gone`
+(task ids this tool reported before in this folder, and for OCSF in the same account, and no longer does: done ones are verified,
 open ones get a note). An empty `report` is a clean scan when `format` is `trufflehog` or `nuclei`.
 
 A finding has `id`, `task_id`, `fingerprint`, `tool`, `kind` (`code`, `dependency`, `secret`, `cloud` or `web`),
