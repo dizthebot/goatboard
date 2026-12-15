@@ -1179,6 +1179,11 @@ function InboxStrip({ items, onOpen, guard }: { items: InboxItem[]; onOpen: (id:
               </span>
             </span>
           </button>
+          {m.task_merge_state === "requested" && (
+            <button type="button" className="btn primary tiny inbox-done" onClick={() => guard(api.merge(m.task_id))}>
+              {L.approveMerge}
+            </button>
+          )}
           <button type="button" className="btn ghost tiny inbox-done" title={L.markHandledTip} onClick={() => guard(api.markHandled(m.task_id))}>
             ✓ {L.markHandled}
           </button>

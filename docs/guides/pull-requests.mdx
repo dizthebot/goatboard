@@ -75,12 +75,13 @@ merges**) or in the file.
       merge it;
     - the worktree has **no uncommitted changes**.
 
-    If anything is wrong, the agent gets the reason and nothing happens. Otherwise the board records the commit the
+    If anything is wrong, the agent gets the reason, the refusal is recorded in the thread, and nothing happens. Otherwise the board records the commit the
     branch points at, the one the agent reviewed, and releases the agent's claim. The task stays in *Review*, and
     no agent can claim it while the merge is pending.
   </Step>
   <Step title="You approve (Ask me)">
-    The request appears in **Needs you**. Open the task and choose **Approve merge**, or **Call off**. In **Auto**
+    The request appears in **Needs you**, with an **Approve merge** button on its card. You can also approve it, or
+    **Call off**, from the task. In **Auto**
     this step is skipped.
   </Step>
   <Step title="The board merges">
@@ -119,7 +120,7 @@ pending merge until you turn merging on again.
 ## What agents can and cannot do
 
 - **Agents only ask.** `board.merge_task` is the only way an agent takes part in a merge, and the board decides.
-- **Claude Code agents** never get `git push` or `gh`, whatever their allowed tools say: they are on the list of tools
+- **Claude Code agents** never get `git push`, `git merge` or `gh`, whatever their allowed tools say: they are on the list of tools
   no agent gets. See [Security](/security).
 - **Codex agents** cannot reach the network from their sandbox, so they cannot push either.
 - The environment of every run leaves out `GH_TOKEN` and `GITHUB_TOKEN`, unless you add them to `BOARD_AGENT_ENV`.

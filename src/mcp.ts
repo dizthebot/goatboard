@@ -160,9 +160,15 @@ Never leave a task you claimed in in_progress when you stop.`,
       inputSchema: { id: z.number().int(), note: z.string().optional().describe("why it is ready: recorded in the thread") },
     },
     wrap(async (a: { id: number; note?: string }) => {
-      if (!trusted && !canMerge(agent))
-        throw new board.BoardError(`${agent} may not merge: the person can set can_merge: true in its agent file`, 403);
-      return requestMerge(a.id, agent, { trusted }, a.note);
+      try {
+        if (!trusted && !canMerge(agent))
+          throw new board.BoardError(`${agent} may not merge: the person can set can_merge: true in its agent file`, 403);
+        return await requestMerge(a.id, agent, { trusted }, a.note);
+      } catch (e) {
+        // a refused request is recorded in the task's thread, with its reason, not only told to the agent
+        if (e instanceof board.BoardError && e.code !== 404) board.addMessage(a.id, "system", `Refused ${agent}'s merge request: ${e.message}`);
+        throw e;
+      }
     }),
   );
 

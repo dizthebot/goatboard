@@ -47,7 +47,7 @@ A Claude Code run is `claude -p` with:
   `Bash(npx *)`, `Bash(npm *)`, `Bash(make *)` and `Bash(git *)` each let the agent run any code it likes, so they are
   as good as a full shell. Running a project's tests (`npm test`, `pytest`) also runs that project's code.
 - **Tools no agent gets.** `git config`, `git -c` and `git -C`, which could plant hooks in the repository's shared
-  configuration; `git push` and `gh`, since anything on GitHub goes through the board (see below); edits to
+  configuration; `git push`, `git merge` and `gh`, since pushing and merging go through the board (see below); edits to
   `.claude/`, whose settings the next run would load; and reading `board.token` or `logs/`.
 - **A trimmed environment.** Agents get `PATH`, `HOME`, locale, proxy and `ANTHROPIC_*` variables (Codex runs also
   `CODEX_*` and `OPENAI_*`), not every secret the server was started with. Add more with `BOARD_AGENT_ENV`.

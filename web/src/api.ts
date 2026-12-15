@@ -137,6 +137,8 @@ export interface BoardEvent {
 export interface InboxItem extends Message {
   task_title: string;
   task_status: Status;
+  /** only in Needs you: a merge an agent asked for is approved right from the card */
+  task_merge_state?: Task["merge_state"];
 }
 
 async function req<T>(method: string, path: string, body?: unknown): Promise<T> {

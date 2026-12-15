@@ -29,6 +29,7 @@ const DENIED_TOOLS = [
   "Bash(git -c*)",
   "Bash(git -C*)",
   "Bash(git push*)",
+  "Bash(git merge*)",
   "Bash(gh *)",
   "Edit(.claude/**)",
   "Write(.claude/**)",

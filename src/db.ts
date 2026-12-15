@@ -624,7 +624,7 @@ const MENTIONS_HUMAN = "(' ' || m.body || ' ') LIKE '%@human%'";
 export function needsYou() {
   return db
     .prepare(
-      `SELECT m.*, t.title AS task_title, t.status AS task_status FROM messages m JOIN tasks t ON t.id = m.task_id
+      `SELECT m.*, t.title AS task_title, t.status AS task_status, t.merge_state AS task_merge_state FROM messages m JOIN tasks t ON t.id = m.task_id
        WHERE m.author != 'human' AND ${MENTIONS_HUMAN} AND t.status != 'done'
          AND m.id > t.handled_id
          AND m.id > COALESCE((SELECT MAX(h.id) FROM messages h WHERE h.task_id = t.id AND h.author = 'human'), 0)

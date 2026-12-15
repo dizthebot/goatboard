@@ -7,6 +7,9 @@ import { after, beforeEach, describe, test } from "node:test";
 
 // db.ts opens its database on import, and the board's git and gh run from PATH: point both at throwaway ones.
 // Nothing here reaches GitHub: "origin" is a bare repository in a temporary folder and gh is a script.
+// git sets these while a hook runs (the pre-commit hook runs these tests): they would point every git command here
+// at this project's repository instead of the throwaway ones
+for (const k of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_COMMON_DIR", "GIT_PREFIX"]) delete process.env[k];
 const dir = mkdtempSync(join(tmpdir(), "goatboard-gh-test-"));
 process.env.BOARD_DB = join(dir, "board.db");
 const bin = join(dir, "bin");
@@ -215,12 +218,14 @@ describe("merging", () => {
   });
 
   test("a commit after the request means another review, never a merge of unreviewed code", async () => {
-    board.setSetting("runner", { pull_requests: "auto" });
+    // ask mode, so that no pass runs until the commit is in place
+    board.setSetting("runner", { pull_requests: "ask" });
     const { t } = reviewed();
     await requestMerge(t.id, "reviewer", { trusted: false });
     git(repo, "switch", "-q", `board/task-${t.id}`);
     commit("sneaky.js");
     git(repo, "switch", "-q", "main");
+    approveMerge(t.id);
     await processMerges();
     const now = board.getTask(t.id);
     assert.equal(now.status, "review");

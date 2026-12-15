@@ -7,7 +7,8 @@ import { after, describe, test } from "node:test";
 // mcp.ts imports db.ts, which opens its database on import.
 const dir = mkdtempSync(join(tmpdir(), "goatboard-mcp-"));
 process.env.BOARD_DB = join(dir, "board.db");
-const { checkStatusChange } = await import("./mcp.ts");
+const { checkStatusChange, handleMcp } = await import("./mcp.ts");
+const board = await import("./db.ts");
 after(() => rmSync(dir, { recursive: true, force: true }));
 
 describe("checkStatusChange (what an agent run may do to a status)", () => {
@@ -29,5 +30,26 @@ describe("checkStatusChange (what an agent run may do to a status)", () => {
     assert.throws(() => checkStatusChange(mine, "done", "dev", false), /only a reviewer/);
     assert.doesNotThrow(() => checkStatusChange({ id: 4, claimed_by: "reviewer" }, "done", "reviewer", true));
     assert.doesNotThrow(() => checkStatusChange(free, "done", "reviewer", true));
+  });
+});
+
+describe("merge_task", () => {
+  /** One MCP tool call as an agent run (the default agents in agents/: dev may not merge). */
+  async function call(agent: string, name: string, args: unknown) {
+    const req = new Request("http://127.0.0.1/mcp", {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+    });
+    const res = await handleMcp(req, { kind: "run", agent, role: agent, run_id: 1 });
+    return (await res.json()).result as { isError?: boolean; content: { text: string }[] };
+  }
+
+  test("a refused request is told to the agent and recorded in the thread with its reason", async () => {
+    const t = board.createTask({ title: "Ship it", status: "review" });
+    const r = await call("dev", "merge_task", { id: t.id });
+    assert.equal(r.isError, true);
+    assert.match(r.content[0].text, /dev may not merge/);
+    assert.match(board.getTask(t.id).messages.at(-1)!.body, /^Refused dev's merge request: dev may not merge/);
   });
 });

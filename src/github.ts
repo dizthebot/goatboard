@@ -29,7 +29,17 @@ const WORKTREES = resolve(import.meta.dirname, "..", ".worktrees");
 /** Files a pushed branch may not change: a workflow on a pushed branch runs with the repository's secrets. */
 const PROTECTED = [/^\.github\/workflows\//, /^\.github\/actions\//];
 
-const ENV = { ...process.env, GH_PROMPT_DISABLED: "1", GIT_TERMINAL_PROMPT: "0", NO_COLOR: "1" };
+/**
+ * Variables that point git at one repository whatever its cwd (set, for example, while a git hook runs): the board
+ * always works on the repository it names, so it never inherits them.
+ */
+export const GIT_REPO_VARS = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_COMMON_DIR", "GIT_PREFIX"];
+const ENV = {
+  ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !GIT_REPO_VARS.includes(k))),
+  GH_PROMPT_DISABLED: "1",
+  GIT_TERMINAL_PROMPT: "0",
+  NO_COLOR: "1",
+};
 
 async function cmd(bin: string, args: string[], cwd: string): Promise<string> {
   try {
