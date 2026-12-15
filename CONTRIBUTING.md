@@ -1,5 +1,7 @@
 # Contributing
 
+Everyone taking part is expected to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
+
 ## Prerequisites
 
 - Node.js 24 or later (`.nvmrc` pins the version CI uses: 26). The server uses
