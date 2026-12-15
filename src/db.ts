@@ -35,6 +35,28 @@ export interface Task {
   merge_at: number | null;
   created_at: number;
   updated_at: number;
+  /** set by listTasks when the task tracks a security finding */
+  finding_severity?: string | null;
+  finding_kind?: string | null;
+  finding_dismissed?: number | null;
+}
+
+/** A task created from a scanner's finding: what the board keeps about the finding itself. */
+export interface Finding {
+  id: number;
+  task_id: number;
+  fingerprint: string;
+  tool: string;
+  kind: string;
+  rule: string;
+  severity: string;
+  cwe: string | null;
+  location: string;
+  dismissed_reason: string | null;
+  dismissed_by: string | null;
+  first_seen: number;
+  last_seen: number;
+  seen_count: number;
 }
 
 export interface Run {
@@ -152,6 +174,23 @@ db.exec(`
     created_at INTEGER NOT NULL
   );
   CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+  -- a security finding imported from a scanner, tracked by the task created for it (see findings.ts)
+  CREATE TABLE IF NOT EXISTS findings (
+    id INTEGER PRIMARY KEY,
+    task_id INTEGER NOT NULL UNIQUE REFERENCES tasks(id) ON DELETE CASCADE,
+    fingerprint TEXT NOT NULL UNIQUE,
+    tool TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    rule TEXT NOT NULL,
+    severity TEXT NOT NULL,
+    cwe TEXT,
+    location TEXT NOT NULL,
+    dismissed_reason TEXT,
+    dismissed_by TEXT,
+    first_seen INTEGER NOT NULL,
+    last_seen INTEGER NOT NULL,
+    seen_count INTEGER NOT NULL DEFAULT 1
+  );
   CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status);
   CREATE INDEX IF NOT EXISTS idx_runs_task ON runs(task_id);
   CREATE INDEX IF NOT EXISTS idx_messages_task ON messages(task_id);
@@ -198,7 +237,7 @@ function tx<T>(fn: () => T): T {
   }
 }
 
-export { tx };
+export { db, tx };
 
 export class BoardError extends Error {
   code: number;
@@ -276,23 +315,25 @@ export function listTasks(filter: { status?: string; type?: string; assignee?: s
   const args: (string | number)[] = [];
   if (filter.status) {
     const sts = filter.status.split(",");
-    where.push(`status IN (${sts.map(() => "?").join(",")})`);
+    where.push(`t.status IN (${sts.map(() => "?").join(",")})`);
     args.push(...sts);
   }
   if (filter.type) {
     const types = filter.type.split(",");
-    where.push(`type IN (${types.map(() => "?").join(",")})`);
+    where.push(`t.type IN (${types.map(() => "?").join(",")})`);
     args.push(...types);
   }
   if (filter.assignee) {
-    where.push("assignee = ?");
+    where.push("t.assignee = ?");
     args.push(filter.assignee);
   }
   if (filter.parent_id != null) {
-    where.push("parent_id = ?");
+    where.push("t.parent_id = ?");
     args.push(filter.parent_id);
   }
-  const sql = `SELECT * FROM tasks ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY priority DESC, id ASC`;
+  const sql = `SELECT t.*, f.severity AS finding_severity, f.kind AS finding_kind, (f.dismissed_reason IS NOT NULL) AS finding_dismissed
+    FROM tasks t LEFT JOIN findings f ON f.task_id = t.id
+    ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY t.priority DESC, t.id ASC`;
   return db.prepare(sql).all(...args) as unknown as Task[];
 }
 
@@ -302,7 +343,8 @@ export function getTask(id: number) {
   const messages = db.prepare("SELECT * FROM messages WHERE task_id = ? ORDER BY id").all(id) as unknown as Message[];
   const depends_on = (db.prepare("SELECT depends_on FROM task_deps WHERE task_id = ?").all(id) as { depends_on: number }[]).map((r) => r.depends_on);
   const subtasks = listTasks({ parent_id: id });
-  return { ...task, depends_on, subtasks, messages };
+  const finding = (db.prepare("SELECT * FROM findings WHERE task_id = ?").get(id) as unknown as Finding | undefined) ?? null;
+  return { ...task, depends_on, subtasks, messages, finding };
 }
 
 export interface TaskPatch {

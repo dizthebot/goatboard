@@ -96,6 +96,19 @@ an agent cannot talk its way past it:
 Pushing still runs your repository's CI on code an agent wrote. Treat it as you would a pull request from someone you
 do not fully trust: CI that uses secrets on pull requests can be made to leak them by the code under test.
 
+## Scanner reports
+
+[Security findings](/guides/security-findings) turn a scanner's report into tasks. A report quotes the scanned code,
+and a secret scanner's report holds the secrets themselves, so the board keeps as little as it can: no secret (a
+secret's fingerprint is an HMAC with a per-board key), no code snippets, HTTP requests or responses, and tokens with a
+recognizable shape redacted from any text. What remains is cleaned, cannot mention anyone, and is marked in the task
+as data rather than instructions.
+
+Agents fixing a finding are told never to repeat a secret, never to call cloud APIs or change live resources, and
+never to send requests to any host but `localhost`. Like every instruction to an agent, these are a prompt, not a
+sandbox: the agent's tools decide what it can do. Rotating credentials, changing cloud accounts and dismissing
+findings are left to you.
+
 ## What is up to you
 
 - **Merging.** The board never merges unless you set **Pull requests** to **Ask me** or **Auto** and give an agent

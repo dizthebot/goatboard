@@ -34,7 +34,7 @@ curl -s -X POST localhost:7777/api/tasks \
 |---|---|---|
 | `GET` | `/api/tasks` | List tasks, highest priority first, then oldest. Query: `status` and `type` (comma-separated), `assignee`, `parent` (id). |
 | `POST` | `/api/tasks` | Create a task. Answers `201` with the task. |
-| `GET` | `/api/tasks/:id` | A task with `depends_on` (ids), `subtasks` and `messages`. |
+| `GET` | `/api/tasks/:id` | A task with `depends_on` (ids), `subtasks`, `messages` and `finding` (or `null`). |
 | `PATCH` | `/api/tasks/:id` | Change a task. |
 | `DELETE` | `/api/tasks/:id` | Delete a task and its subtasks, stopping their runs. Answers `204`. |
 | `POST` | `/api/tasks/:id/messages` | Comment. Body: `{ "body": "…" }`. Answers `201` with the message. |
@@ -64,6 +64,36 @@ a comment. Moving a task to any status other than `in_progress` releases its cla
 <ResponseField name="from" type="string">`todo` (default; the task moves to `in_progress`) or `review` (it stays in `review`).</ResponseField>
 
 Claims made through this endpoint also consider unassigned tasks.
+
+Tasks from `GET /api/tasks` also carry `finding_severity`, `finding_kind` and `finding_dismissed` (`1` or `0`), all
+`null` for a task that tracks no finding.
+
+## Security findings
+
+See [Security findings](/guides/security-findings).
+
+| Method | Path | |
+|---|---|---|
+| `POST` | `/api/findings/import` | Turn a scanner's report into tasks. Answers `201` with what happened. Accepts bodies up to 32 MB. |
+| `GET` | `/api/findings` | Every finding with its task's `title`, `status` and `workdir`, and its `state`: `open`, `fixed` (the task is done) or `dismissed`. Most severe first. Query: `state` and `severity` (comma-separated). |
+| `POST` | `/api/tasks/:id/dismiss` | Dismiss the task's finding. Body: `{ "reason": "…" }`, required. The task moves to `done`. `404` if the task tracks no finding. |
+| `DELETE` | `/api/tasks/:id/dismiss` | Undo a dismissal. The task moves to `backlog`. |
+
+**`POST /api/findings/import`** body:
+
+<ResponseField name="report" type="string" required>The report, as the scanner wrote it.</ResponseField>
+<ResponseField name="format" type="string">`sarif`, `trufflehog`, `ocsf` or `nuclei`. Detected when left out.</ResponseField>
+<ResponseField name="workdir" type="string | null">The folder the findings are in, and the tasks' working directory. A leading `~` is expanded.</ResponseField>
+<ResponseField name="status" type="string">`backlog` (default) or `todo`, for new and reopened tasks.</ResponseField>
+<ResponseField name="min_severity" type="string">`critical`, `high`, `medium`, `low` (default) or `info`. Findings below it are skipped.</ResponseField>
+<ResponseField name="limit" type="integer">At most this many new tasks, the most severe first. Defaults to 100.</ResponseField>
+
+The answer has `format`, `total` (findings in the report), `created` and `reopened` (task ids), and the counts
+`updated` (already on the board), `dismissed` (dismissed earlier, left alone), `below_threshold` and `over_limit`.
+
+A finding has `id`, `task_id`, `fingerprint`, `tool`, `kind` (`code`, `dependency`, `secret`, `cloud` or `web`),
+`rule`, `severity`, `cwe`, `location` (one place per line), `dismissed_reason`, `dismissed_by`, `first_seen`,
+`last_seen` and `seen_count`.
 
 ## Messages, inbox and events
 

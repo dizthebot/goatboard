@@ -63,6 +63,9 @@ make test
   with the person's credentials, for a task's own `board/task-N` branch, and
   only when the `pull_requests` setting allows it. Agents can only ask for a
   merge (`merge_task`); keep every check in `requestMerge`/`mergeOne`, server-side.
+- Scanner reports (`findings.ts`) are untrusted: never store a secret (only an
+  HMAC of it), drop snippets, requests and responses, and pass every text
+  through `clean()`. Findings become tasks through `createTask`, nothing else.
 - The server only listens on 127.0.0.1 and rejects other `Host` headers. Do not
   loosen that: the API can start processes on this machine.
 - Tests that import `db.ts` set `process.env.BOARD_DB` to a temporary file

@@ -25,6 +25,10 @@ board rm <id>
 board agents
 board inbox <agent>
 board url
+board import <report> [--workdir dir] [--format f] [--todo] [--min-severity s] [--limit n]
+board findings [--state open,fixed,dismissed] [--severity critical,high]
+board dismiss <id> -m <reason>
+board restore <id>
 ```
 
 | Command | What it does |
@@ -40,6 +44,10 @@ board url
 | `agents` | Lists the agents with their status, current task and when they were last seen. |
 | `inbox` | Messages that mention an agent, newest first. Defaults to the `--as` name. |
 | `url` | Prints the link that signs a browser in to the board (`http://localhost:7777/?token=…`), and nothing else, so `open "$(npm run -s board -- url)"` opens it. |
+| `import` | Turns a scanner's report into tasks, one per finding: SARIF, trufflehog, OCSF or Nuclei, detected from the file (`-` reads standard input). The working directory defaults to the current folder (`--workdir -` for none); new tasks go to *Backlog*, or *To do* with `--todo`. Prints how many were new, reopened, already on the board or skipped. See [Security findings](/guides/security-findings). |
+| `findings` | Lists findings, most severe first: task, severity, state (`open`, `fixed` or `dismissed`), kind, tool and title. |
+| `dismiss` | Dismisses a task's finding as a false positive or an accepted risk. `-m` is required. |
+| `restore` | Undoes a dismissal and moves the task back to *Backlog*. |
 
 ## Acting as someone
 

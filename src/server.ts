@@ -8,6 +8,7 @@ import { streamSSE } from "hono/streaming";
 import { AGENTS_DIR, deleteAgent, saveAgent } from "./agents.ts";
 import { type Caller, COOKIE, identify, loadBoardToken, sameSecret, secretOf, TOKEN_FILE } from "./auth.ts";
 import * as board from "./db.ts";
+import * as findings from "./findings.ts";
 import { approveMerge, cancelMerge, requestMerge } from "./github.ts";
 import { handleMcp } from "./mcp.ts";
 import * as runner from "./runner.ts";
@@ -59,7 +60,10 @@ app.use("*", async (c, next) => {
 // No request needs more than this; a bigger one is refused before it is read.
 const MAX_BODY = 1024 * 1024;
 const limit = bodyLimit({ maxSize: MAX_BODY, onError: (c) => c.json({ error: `request body is larger than ${MAX_BODY} bytes` }, 413) });
-app.use("/api/*", limit);
+// a scanner's report can be large (CodeQL's SARIF often is)
+const MAX_REPORT = 32 * 1024 * 1024;
+const reportLimit = bodyLimit({ maxSize: MAX_REPORT, onError: (c) => c.json({ error: `the report is larger than ${MAX_REPORT} bytes` }, 413) });
+app.use("/api/*", (c, next) => (c.req.path === "/api/findings/import" ? reportLimit(c, next) : limit(c, next)));
 app.use("/mcp", limit);
 
 // Every API and MCP request needs a secret (see auth.ts): other accounts on this machine can reach
@@ -145,6 +149,15 @@ app.delete("/api/tasks/:id/merge", (c) => {
   cancelMerge(id(c.req.param("id")), actor(c));
   return c.body(null, 204);
 });
+
+// ---------- security findings ----------
+app.post("/api/findings/import", async (c) => c.json(findings.importFindings(await c.req.json(), actor(c)), 201));
+app.get("/api/findings", (c) => c.json(findings.listFindings({ state: c.req.query("state"), severity: c.req.query("severity") })));
+app.post("/api/tasks/:id/dismiss", async (c) => {
+  const { reason } = await c.req.json<{ reason?: string }>().catch(() => ({ reason: undefined }));
+  return c.json(findings.dismissFinding(id(c.req.param("id")), reason ?? "", actor(c)));
+});
+app.delete("/api/tasks/:id/dismiss", (c) => c.json(findings.restoreFinding(id(c.req.param("id")), actor(c))));
 
 app.get("/api/needs-you", (c) => c.json(board.needsYou()));
 app.post("/api/tasks/:id/handled", (c) => {

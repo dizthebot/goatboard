@@ -40,6 +40,42 @@ export interface Task {
   merge_sha: string | null;
   created_at: number;
   updated_at: number;
+  /** set when the task tracks a security finding */
+  finding_severity?: Severity | null;
+  finding_kind?: string | null;
+  finding_dismissed?: number | null;
+}
+
+export const SEVERITIES = ["critical", "high", "medium", "low", "info"] as const;
+export type Severity = (typeof SEVERITIES)[number];
+
+/** A scanner's finding, kept with the task created for it. */
+export interface Finding {
+  id: number;
+  task_id: number;
+  tool: string;
+  kind: "code" | "dependency" | "secret" | "cloud" | "web";
+  rule: string;
+  severity: Severity;
+  cwe: string | null;
+  /** one place per line */
+  location: string;
+  dismissed_reason: string | null;
+  dismissed_by: string | null;
+  first_seen: number;
+  last_seen: number;
+  seen_count: number;
+}
+
+export interface ImportResult {
+  format: string;
+  total: number;
+  created: number[];
+  reopened: number[];
+  updated: number;
+  dismissed: number;
+  below_threshold: number;
+  over_limit: number;
 }
 
 export interface Message {
@@ -55,6 +91,7 @@ export interface TaskDetail extends Task {
   depends_on: number[];
   subtasks: Task[];
   messages: Message[];
+  finding: Finding | null;
 }
 
 export interface Agent {
@@ -178,6 +215,10 @@ export const api = {
   /** merge a task in review, or approve the merge an agent asked for */
   merge: (id: number) => req<Task>("POST", `/api/tasks/${id}/merge`, {}),
   cancelMerge: (id: number) => req<void>("DELETE", `/api/tasks/${id}/merge`, {}),
+  importFindings: (b: { report: string; workdir: string | null; status: "backlog" | "todo"; min_severity: Severity }) =>
+    req<ImportResult>("POST", "/api/findings/import", b),
+  dismiss: (id: number, reason: string) => req<Finding>("POST", `/api/tasks/${id}/dismiss`, { reason }),
+  restore: (id: number) => req<Finding>("DELETE", `/api/tasks/${id}/dismiss`),
 };
 
 export const ago = (ts: number | null) => {

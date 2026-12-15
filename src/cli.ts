@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { TOKEN_FILE } from "./auth.ts";
 
@@ -58,6 +59,14 @@ const HELP = `board — agent task board CLI
   board inbox <agent>
   board url                               the link that signs a browser in to the board
 
+  security findings (see docs: Security findings):
+  board import <report> [--workdir dir] [--format f] [--todo] [--min-severity s] [--limit n]
+                                          a scanner's report as tasks. formats: sarif trufflehog ocsf nuclei
+                                          (detected when left out); --workdir defaults to the current folder
+  board findings [--state open,fixed,dismissed] [--severity critical,high]
+  board dismiss <id> -m <reason>          a false positive or an accepted risk; later scans leave it alone
+  board restore <id>                      undo a dismissal
+
 global: --as <name> (default $BOARD_AS or "human"), $BOARD_URL (default ${BASE})`;
 
 const { values: o, positionals } = parseArgs({
@@ -74,6 +83,13 @@ const { values: o, positionals } = parseArgs({
     message: { type: "string", short: "m" },
     role: { type: "string" },
     as: { type: "string" },
+    workdir: { type: "string" },
+    format: { type: "string" },
+    todo: { type: "boolean" },
+    "min-severity": { type: "string" },
+    limit: { type: "string" },
+    state: { type: "string" },
+    severity: { type: "string" },
     help: { type: "boolean", short: "h" },
   },
 });
@@ -171,6 +187,55 @@ switch (cmd) {
   }
   case "inbox": {
     for (const m of await api("GET", `/api/inbox/${args[0] ?? as}`)) console.log(`#${m.task_id} ${m.author}: ${m.body}`);
+    break;
+  }
+  case "import": {
+    if (!args[0]) die("which report? board import <file> (use - for standard input)");
+    const report = args[0] === "-" ? readFileSync(0, "utf8") : existsSync(args[0]) ? readFileSync(args[0], "utf8") : die(`no such file: ${args[0]}`);
+    const r = await api(
+      "POST",
+      "/api/findings/import",
+      {
+        report,
+        format: o.format,
+        workdir: o.workdir === "-" ? null : resolve(o.workdir ?? "."),
+        status: o.todo ? "todo" : "backlog",
+        min_severity: o["min-severity"],
+        limit: num(o.limit),
+      },
+      as,
+    );
+    console.log(`${r.format}: ${r.total} finding${r.total === 1 ? "" : "s"} in the report`);
+    if (r.created.length)
+      console.log(
+        `  new tasks: ${r.created.map((n: number) => `#${n}`).join(" ")}${o.todo ? "" : " (in backlog: move them to todo for the agents)"}`,
+      );
+    if (r.reopened.length) console.log(`  reopened (done, but still reported): ${r.reopened.map((n: number) => `#${n}`).join(" ")}`);
+    if (r.updated) console.log(`  already on the board: ${r.updated}`);
+    if (r.dismissed) console.log(`  dismissed earlier, left alone: ${r.dismissed}`);
+    if (r.below_threshold) console.log(`  below --min-severity: ${r.below_threshold}`);
+    if (r.over_limit) console.log(`  over --limit, not imported yet: ${r.over_limit}`);
+    break;
+  }
+  case "findings": {
+    const q = new URLSearchParams();
+    if (o.state) q.set("state", o.state);
+    if (o.severity) q.set("severity", o.severity);
+    const rows = await api("GET", `/api/findings?${q}`);
+    if (!rows.length) console.log("(no findings)");
+    for (const f of rows)
+      console.log(`${pad(`#${f.task_id}`, 6)}${pad(f.severity, 9)}${pad(f.state, 10)}${pad(f.kind, 11)}${pad(f.tool, 12)}${f.title}`);
+    break;
+  }
+  case "dismiss": {
+    if (!o.message) die("say why: board dismiss <id> -m <reason>");
+    await api("POST", `/api/tasks/${args[0]}/dismiss`, { reason: o.message }, as);
+    console.log(`#${args[0]} dismissed`);
+    break;
+  }
+  case "restore": {
+    await api("DELETE", `/api/tasks/${args[0]}/dismiss`, undefined, as);
+    console.log(`#${args[0]} restored to backlog`);
     break;
   }
   case "url": {

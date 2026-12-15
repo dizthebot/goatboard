@@ -7,11 +7,15 @@ import {
   api,
   type BoardEvent,
   duration,
+  type Finding,
+  type ImportResult,
   type InboxItem,
   type LogLine,
   type PrMode,
   type Run,
   type RunnerState,
+  SEVERITIES,
+  type Severity,
   STATUSES,
   type Status,
   TASK_TYPES,
@@ -79,6 +83,9 @@ function useBoard() {
       "task.handled",
       "task.pr",
       "task.merge",
+      "findings.imported",
+      "finding.dismissed",
+      "finding.restored",
       "message.created",
       "run.started",
       "run.ended",
@@ -101,7 +108,7 @@ function useBoard() {
 
 type Guard = (p: Promise<unknown>) => Promise<unknown>;
 type B = ReturnType<typeof useBoard>;
-type View = { kind: "all" } | { kind: "needs" } | { kind: "running" } | { kind: "activity" } | { kind: "agent"; name: string };
+type View = { kind: "all" } | { kind: "needs" } | { kind: "running" } | { kind: "security" } | { kind: "activity" } | { kind: "agent"; name: string };
 
 /** Groups in the order you want to look at them: what moves first, what's finished last. */
 const GROUPS: Status[] = ["in_progress", "blocked", "review", "todo", "backlog", "done"];
@@ -147,6 +154,7 @@ const Icon = {
   sub: svg(12, <path d="M4 2.5v6A2.5 2.5 0 006.5 11H13m0 0l-2.5-2.5M13 11l-2.5 2.5" {...stroke} />),
   link: svg(12, <path d="M6.5 9.5l3-3M7 4.5l1-1a2.8 2.8 0 014 4l-1 1M9 11.5l-1 1a2.8 2.8 0 01-4-4l1-1" {...stroke} />),
   retry: svg(11, <path d="M13 8a5 5 0 11-1.5-3.5M13 2.5v2.5h-2.5" {...stroke} strokeWidth={1.6} />),
+  shield: svg(15, <path d="M8 1.8l5 1.9v4.1c0 3.1-2.1 5.6-5 6.6-2.9-1-5-3.5-5-6.6V3.7z M5.8 8l1.6 1.6 2.9-3.1" {...stroke} />),
   lock: svg(
     11,
     <>
@@ -481,6 +489,7 @@ export default function App() {
   const [openId, setOpenId] = useState<number | null>(() => Number(new URLSearchParams(location.search).get("task")) || null);
   const [view, setView] = useState<View>({ kind: "all" });
   const [creating, setCreating] = useState<Partial<Task> | null>(null);
+  const [importing, setImporting] = useState(false);
   const [palette, setPalette] = useState(false);
   const [agentEdit, setAgentEdit] = useState<{ name: string | null } | null>(null);
   const [filter, setFilter] = useState("");
@@ -513,6 +522,7 @@ export default function App() {
     return b.tasks.filter((t) => {
       if (view.kind === "running" && !running.has(t.id) && !t.claimed_by) return false;
       if (view.kind === "needs" && !needsYou.has(t.id)) return false;
+      if (view.kind === "security" && !t.finding_severity) return false;
       if (view.kind === "agent" && t.assignee !== view.name && t.claimed_by !== view.name && running.get(t.id)?.agent !== view.name) return false;
       if (hideDone && t.status === "done" && view.kind !== "needs") return false;
       if (!q) return true;
@@ -578,9 +588,11 @@ export default function App() {
         ? L.needsYou
         : view.kind === "running"
           ? L.runningView
-          : view.kind === "activity"
-            ? L.activity
-            : view.name;
+          : view.kind === "security"
+            ? L.security
+            : view.kind === "activity"
+              ? L.activity
+              : view.name;
 
   return (
     <div className={`app ${openId != null ? "has-detail" : ""}`}>
@@ -630,6 +642,12 @@ export default function App() {
               </button>
             </>
           )}
+          {view.kind === "security" && (
+            <button type="button" className="btn ghost" onClick={() => setImporting(true)}>
+              {Icon.shield}
+              {L.importBtn}
+            </button>
+          )}
           <button type="button" className="btn primary" onClick={() => setCreating({})} title={L.shortcut("C")}>
             {Icon.plus}
             {L.newTask}
@@ -662,6 +680,18 @@ export default function App() {
               onOpen={setOpenId}
               onNew={(status) => setCreating({ status })}
               guard={guard}
+              empty={
+                view.kind === "security" ? (
+                  <>
+                    <b>{L.noFindings}</b>
+                    <span>{L.noFindingsHint}</span>
+                    <button type="button" className="btn primary small" onClick={() => setImporting(true)}>
+                      {Icon.shield}
+                      {L.importReport}
+                    </button>
+                  </>
+                ) : undefined
+              }
             />
           </>
         )}
@@ -700,7 +730,18 @@ export default function App() {
           }}
           onNew={(initial) => setCreating(initial ?? {})}
           onEditAgent={(name) => setAgentEdit({ name })}
+          onImport={() => setImporting(true)}
           setView={setView}
+          guard={guard}
+        />
+      )}
+      {importing && (
+        <ImportDialog
+          onClose={() => setImporting(false)}
+          onShow={() => {
+            setImporting(false);
+            setView({ kind: "security" });
+          }}
           guard={guard}
         />
       )}
@@ -783,6 +824,12 @@ function Sidebar({
         {nav({ kind: "all" }, Icon.list, L.allTasks, b.tasks.length)}
         {nav({ kind: "needs" }, Icon.at, L.needsYou, b.inbox.length, true)}
         {nav({ kind: "running" }, Icon.bolt, L.runningView, r?.running.length)}
+        {nav(
+          { kind: "security" },
+          Icon.shield,
+          L.security,
+          b.tasks.filter((t) => t.finding_severity && !t.finding_dismissed && t.status !== "done").length,
+        )}
         {nav({ kind: "activity" }, Icon.pulse, L.activity)}
       </nav>
 
@@ -1023,6 +1070,7 @@ function TaskList({
   onOpen,
   onNew,
   guard,
+  empty,
 }: {
   tasks: Task[];
   byId: Map<number, Task>;
@@ -1032,6 +1080,8 @@ function TaskList({
   onOpen: (id: number) => void;
   onNew: (s: Status) => void;
   guard: Guard;
+  /** what an empty list says, instead of the default */
+  empty?: ReactNode;
 }) {
   const { t: L } = usePrefs();
   const [collapsed, setCollapsed] = useState<Set<Status>>(() => new Set());
@@ -1053,8 +1103,12 @@ function TaskList({
         <div className="empty-art" aria-hidden="true">
           <StatusIcon s="done" size={28} />
         </div>
-        <b>{L.noTasks}</b>
-        <span>{L.noTasksHint}</span>
+        {empty ?? (
+          <>
+            <b>{L.noTasks}</b>
+            <span>{L.noTasksHint}</span>
+          </>
+        )}
       </div>
     );
 
@@ -1173,6 +1227,11 @@ function Row({
         )}
       </span>
       <span className="row-badges">
+        {t.finding_severity && !t.finding_dismissed && (
+          <span className={`pill sev ${t.finding_severity}`} title={`${L.findingLabel}: ${L.severity[t.finding_severity]}`}>
+            {L.severity[t.finding_severity]}
+          </span>
+        )}
         {needsYou && <span className="pill ask">{L.needsYouPill}</span>}
         {t.attempts > 0 && t.status !== "done" && (
           <span className="pill retry" title={L.failedAttempts(t.attempts)}>
@@ -1268,6 +1327,12 @@ function useEventText() {
         return L.ev.settings;
       case "runner.budget_reached":
         return L.ev.budget(p.spent.toFixed(2));
+      case "findings.imported":
+        return L.ev.imported(p.created?.length ?? 0, p.total ?? 0);
+      case "finding.dismissed":
+        return L.ev.dismissed(String(p.reason ?? ""));
+      case "finding.restored":
+        return L.ev.restored;
       default:
         return e.type;
     }
@@ -1577,6 +1642,7 @@ function TaskDetailView({
               {t.workdir ?? <span className="muted">{L.tempFolder}</span>}
             </span>
           </dd>
+          {t.finding && <FindingRows f={t.finding} guard={guard} />}
           {t.pr_url && (
             <>
               <dt>{L.pullRequest}</dt>
@@ -1855,6 +1921,7 @@ function Palette({
   onOpen,
   onNew,
   onEditAgent,
+  onImport,
   setView,
   guard,
 }: {
@@ -1865,6 +1932,7 @@ function Palette({
   onOpen: (id: number) => void;
   onNew: (initial?: Partial<Task>) => void;
   onEditAgent: (name: string | null) => void;
+  onImport: () => void;
   setView: (v: View) => void;
   guard: Guard;
 }) {
@@ -1894,7 +1962,9 @@ function Palette({
       { key: "v-all", label: L.goTo(L.allTasks), icon: Icon.list, section: "commands", run: () => setView({ kind: "all" }) },
       { key: "v-needs", label: L.goTo(L.needsYou), icon: Icon.at, section: "commands", run: () => setView({ kind: "needs" }) },
       { key: "v-running", label: L.goTo(L.runningView), icon: Icon.bolt, section: "commands", run: () => setView({ kind: "running" }) },
+      { key: "v-security", label: L.goTo(L.security), icon: Icon.shield, section: "commands", run: () => setView({ kind: "security" }) },
       { key: "v-activity", label: L.goTo(L.activity), icon: Icon.pulse, section: "commands", run: () => setView({ kind: "activity" }) },
+      { key: "import", label: L.importReport, icon: Icon.shield, section: "commands", run: onImport },
       {
         key: "theme",
         label: L.switchTheme(L.theme[resolvedTheme === "dark" ? "light" : "dark"]),
@@ -1943,7 +2013,24 @@ function Palette({
       run: () => onOpen(t.id),
     }));
     return [...cmds, ...tasks];
-  }, [L, b.runner, b.tasks, b.agents, current, agentNames, lang, resolvedTheme, onNew, onOpen, onEditAgent, setView, setTheme, setLang, guard]);
+  }, [
+    L,
+    b.runner,
+    b.tasks,
+    b.agents,
+    current,
+    agentNames,
+    lang,
+    resolvedTheme,
+    onNew,
+    onOpen,
+    onEditAgent,
+    setView,
+    setTheme,
+    setLang,
+    guard,
+    onImport,
+  ]);
 
   const results = useMemo(() => {
     const s = q.trim().toLowerCase();
@@ -2601,6 +2688,170 @@ function NewTask({
           <button type="submit" className="btn primary" disabled={!f.title.trim()}>
             {L.createTask}
           </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- security findings
+
+/** The finding a task tracks: what the scanner said, where, how often, and dismissing it. */
+function FindingRows({ f, guard }: { f: Finding; guard: Guard }) {
+  const { t: L } = usePrefs();
+  const who = useWho();
+  const [why, setWhy] = useState<string | null>(null);
+  const places = f.location.split("\n");
+  const cwe = f.cwe?.match(/^CWE-(\d+)$/)?.[1];
+  return (
+    <>
+      <dt>{L.findingLabel}</dt>
+      <dd className="static wrap finding-row">
+        <span className={`pill sev ${f.severity}`}>{L.severity[f.severity]}</span>
+        <span>{f.tool}</span>
+        <code className="ellipsis" title={f.rule}>
+          {f.rule}
+        </code>
+        {cwe && (
+          <a href={`https://cwe.mitre.org/data/definitions/${cwe}.html`} target="_blank" rel="noreferrer">
+            {f.cwe}
+          </a>
+        )}
+      </dd>
+      <dt>{L.whereLabel}</dt>
+      <dd className="static">
+        <ul className="finding-where">
+          {places.slice(0, 5).map((pl) => (
+            <li key={pl} className="mono ellipsis" title={pl}>
+              {pl}
+            </li>
+          ))}
+          {places.length > 5 && <li className="muted">+{places.length - 5}</li>}
+        </ul>
+      </dd>
+      <dt>{L.seenLabel}</dt>
+      <dd className="static wrap finding-row">
+        <span className="muted">{L.seenText(ago(f.first_seen), ago(f.last_seen), f.seen_count)}</span>
+        {f.dismissed_reason ? (
+          <>
+            <span className="finding-dismissed">{L.dismissedBy(who(f.dismissed_by ?? "human"), f.dismissed_reason)}</span>
+            <button type="button" className="btn ghost tiny" onClick={() => guard(api.restore(f.task_id))}>
+              {L.restore}
+            </button>
+          </>
+        ) : why == null ? (
+          <button type="button" className="btn ghost tiny" title={L.dismissTip} onClick={() => setWhy("")}>
+            {L.dismiss}
+          </button>
+        ) : (
+          <form
+            className="dismiss-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (why.trim()) guard(api.dismiss(f.task_id, why.trim()).then(() => setWhy(null)));
+            }}
+          >
+            <input
+              // biome-ignore lint/a11y/noAutofocus: the user just asked to dismiss; the reason is all that is left
+              autoFocus
+              placeholder={L.dismissWhy}
+              value={why}
+              onChange={(e) => setWhy(e.target.value)}
+              onKeyDown={(e) => e.key === "Escape" && setWhy(null)}
+            />
+            <button type="submit" className="btn primary tiny" disabled={!why.trim()}>
+              {L.dismiss}
+            </button>
+          </form>
+        )}
+      </dd>
+    </>
+  );
+}
+
+/** A scanner's report, read in the browser and sent to the board, which turns its findings into tasks. */
+function ImportDialog({ onClose, onShow, guard }: { onClose: () => void; onShow: () => void; guard: Guard }) {
+  const { t: L } = usePrefs();
+  const [file, setFile] = useState<File | null>(null);
+  const [workdir, setWorkdir] = useState(() => localStorage.getItem("lastWorkdir") ?? "");
+  const [ready, setReady] = useState(false);
+  const [min, setMin] = useState<Severity>("low");
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<ImportResult | null>(null);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!file || busy) return;
+    setBusy(true);
+    if (workdir.trim()) localStorage.setItem("lastWorkdir", workdir.trim());
+    const report = await file.text();
+    await guard(
+      api.importFindings({ report, workdir: workdir.trim() || null, status: ready ? "todo" : "backlog", min_severity: min }).then(setResult),
+    );
+    setBusy(false);
+  };
+
+  return (
+    <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <form className="modal" onSubmit={submit} onKeyDown={(e) => e.key === "Escape" && onClose()}>
+        <div className="modal-head">
+          <span className="modal-crumb">{L.importReport}</span>
+          <span className="grow" />
+          <button type="button" className="icon-btn" onClick={onClose} aria-label={L.close}>
+            {Icon.close}
+          </button>
+        </div>
+        <label className="field">
+          <span className="label">{L.reportFile}</span>
+          <input type="file" accept=".sarif,.json,.jsonl,.ndjson,application/json" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+          <span className="hint">{L.importHint}</span>
+        </label>
+        <label className="field">
+          <span className="label">{L.workdir}</span>
+          <span className="input-icon">
+            {Icon.folder}
+            <input className="mono" placeholder="~/code/my-repo" value={workdir} onChange={(e) => setWorkdir(e.target.value)} />
+          </span>
+        </label>
+        <div className="field">
+          <span className="label">{L.minSeverity}</span>
+          <div className="seg">
+            {SEVERITIES.map((s) => (
+              <button type="button" key={s} className={min === s ? "on" : ""} onClick={() => setMin(s)}>
+                {L.severity[s]}
+              </button>
+            ))}
+          </div>
+        </div>
+        <label className="check">
+          <input type="checkbox" checked={ready} onChange={(e) => setReady(e.target.checked)} />
+          <span>
+            {L.readyForAgents}
+            <span className="hint">{L.readyHint}</span>
+          </span>
+        </label>
+        {result && (
+          <div className="import-result">
+            <b>{result.format.toUpperCase()}</b>
+            <span>{L.importDone(result.created.length, result.reopened.length, result.updated, result.below_threshold + result.over_limit)}</span>
+          </div>
+        )}
+        <div className="modal-foot">
+          <span className="grow" />
+          {result ? (
+            <button type="button" className="btn primary" onClick={onShow}>
+              {L.showFindings}
+            </button>
+          ) : (
+            <>
+              <button type="button" className="btn ghost" onClick={onClose}>
+                {L.cancel}
+              </button>
+              <button type="submit" className="btn primary" disabled={!file || busy}>
+                {L.importBtn}
+              </button>
+            </>
+          )}
         </div>
       </form>
     </div>

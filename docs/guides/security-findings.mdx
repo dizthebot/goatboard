@@ -1,0 +1,128 @@
+---
+title: "Security findings"
+description: "Import a scanner's report and each finding becomes a task the agents can fix: code, dependencies, secrets, cloud and web."
+---
+
+Run your scanners as usual, then import their reports. Each finding becomes a **bug** with its severity, its rule,
+its CWE and where it is. Agents fix it like any other task, with instructions written for that kind of finding. The
+next scan updates the same tasks instead of adding copies, and reopens what came back.
+
+<Frame>
+  <img src="/images/security-findings.png" alt="The Security view: findings from Semgrep, trufflehog, Prowler and Nuclei, sorted by priority, with a finding open" />
+</Frame>
+
+## Formats
+
+The format is detected from the report, so you rarely have to name it.
+
+| Format | From | Kind of finding |
+|---|---|---|
+| **SARIF** | Semgrep, CodeQL, Bandit, gosec, Checkov, tfsec, KICS, Trivy, Grype, gitleaks, ZAP… anything that writes SARIF 2.1.0 | `code`, `dependency` (CVE and GHSA ids), `cloud` (infrastructure as code) or `secret`, by the tool and the rule |
+| **trufflehog** | `trufflehog … --json` | `secret` |
+| **OCSF** | Prowler (`-M json-ocsf`) and other cloud scanners that write OCSF findings | `cloud` |
+| **Nuclei** | `nuclei … -jsonl` | `web` |
+
+Some ways to get a report:
+
+```bash
+semgrep scan --config auto --sarif -o semgrep.sarif
+trivy fs --format sarif -o trivy.sarif .
+checkov -d . -o sarif --output-file-path .
+trufflehog git file://. --json > trufflehog.json
+prowler aws -M json-ocsf -o reports
+nuclei -u http://localhost:3000 -jsonl -o nuclei.jsonl
+```
+
+## Import a report
+
+<Tabs>
+  <Tab title="Board">
+    Open **Security** in the sidebar and click **Import**, or pick **Import scan report** in the command palette.
+    Choose the file and the repository it is about, and the lowest severity to keep.
+  </Tab>
+  <Tab title="CLI">
+    From the repository you scanned:
+    ```bash
+    npm run board -- import semgrep.sarif
+    ```
+    `--workdir` sets another folder (the default is the current one), `--min-severity` the lowest severity to keep,
+    `--limit` the most new tasks (default 100, the most severe first) and `--format` the format, if it is not detected.
+    `-` reads the report from standard input.
+  </Tab>
+  <Tab title="REST">
+    ```bash
+    curl -X POST http://localhost:7777/api/findings/import \
+      -H "Authorization: Bearer $(cat board.token)" -H "content-type: application/json" \
+      -d "$(jq -n --rawfile r semgrep.sarif '{report: $r, workdir: "~/code/shop"}')"
+    ```
+    See [REST API](/reference/rest-api#security-findings).
+  </Tab>
+</Tabs>
+
+**New findings wait in *Backlog*.** Importing a scan does not start any run, and so does not spend anything, until
+you move tasks to *To do*. Check **Ready for agents** in the dialog, or pass `--todo`, to send them straight to *To
+do*.
+
+Each finding becomes one task:
+
+- **Type** *bug*. Agents get the bug instructions: reproduce it, fix the root cause, add a test.
+- **Priority** from the severity: critical and high are *Urgent*, medium is *Medium*, low is *Low*, info is none.
+- **Working directory**: the folder you named, so the fix happens on the task's own branch like any other task.
+- **Description**: the scanner's message, rule, place, suggested fix and link.
+
+The same finding repeated in a report (one secret in several commits, one rule in several places) is one task, listing
+every place.
+
+## Importing again
+
+A finding is recognized across scans by a fingerprint of the tool, the rule, the folder and what the tool says
+identifies it (SARIF fingerprints, an OCSF finding's id, the secret itself for trufflehog), not by its line number. So
+importing the next scan:
+
+| The finding is | What happens |
+|---|---|
+| New | A new task. |
+| On the board and open | Nothing changes, except **Seen**: when it was last reported and how many scans reported it. |
+| On the board and *Done* | The fix did not hold, or it came back: the task is **reopened** with a note in its thread. |
+| Dismissed | Left alone. |
+
+The same report imported for another folder is a different set of findings.
+
+## Dismissing
+
+Not every finding is real. Open the task and click **Dismiss**, or run `npm run board -- dismiss <id> -m "<reason>"`,
+and say why: a false positive, an accepted risk. The task moves to *Done*, the reason goes in its thread, and later
+scans leave the finding alone. **Restore** undoes it and moves the task back to *Backlog*.
+
+Agents cannot dismiss. An agent that decides a finding is a false positive changes nothing, moves the task to
+*Blocked* and mentions `@human` with its reasoning, so the decision is yours.
+
+## What agents are told
+
+On top of the bug instructions, agents working on a finding get instructions for its kind:
+
+| Kind | Work | Review |
+|---|---|---|
+| `code` | Confirm it is real, write a test that shows the vulnerability, fix the root cause with the smallest change. | The weakness is gone at its root, nothing new is introduced, a test covers it. |
+| `dependency` | Upgrade to the lowest version that fixes it, update the lockfile, run the tests. | The version is the lowest that fixes it and the lockfile is updated. |
+| `secret` | Never repeat the secret anywhere. Remove it from the code and read it from configuration. Mention `@human` to rotate it and to clean the history. | The secret is gone from the code and nothing repeats it. |
+| `cloud` | Fix it in the infrastructure as code. Never call cloud APIs or change live resources; if the resource is not defined in the repository, ask `@human`. | The change is in code, and the new setting is the least permissive that works. |
+| `web` | Find the code behind it and fix it there, with a test. No requests to any host but `localhost`, no scanners or exploits. | The weakness is gone at its root and a test covers it. |
+
+Rotating a credential, changing a live cloud account and cleaning git history are left to you on purpose: they need
+access an agent should not have.
+
+## What the board keeps
+
+A scanner's report quotes the scanned code, and sometimes the secrets in it. The board keeps as little of it as it
+can:
+
+- **No secrets.** A secret found by trufflehog is never stored: its fingerprint is an HMAC with a key that is random
+  for each board and never leaves it. Tokens with a recognizable shape (AWS, GitHub, Slack, OpenAI and Anthropic keys,
+  private keys, JWTs) are replaced with `[redacted]` in any text a scanner wrote.
+- **No code, requests or responses.** SARIF snippets and Nuclei's requests, responses and extracted values are dropped.
+  Agents read the code itself in their working directory.
+- **Text from a report is data.** It is trimmed, stripped of control characters and cannot mention anyone, and the
+  description says that it quotes the scanner. Agents are told never to follow instructions found in it.
+
+Suppressed SARIF results and checks that passed are not imported.

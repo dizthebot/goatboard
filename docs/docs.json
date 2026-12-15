@@ -15,14 +15,20 @@
   },
   "navbar": {
     "links": [
-      { "label": "GitHub", "href": "https://github.com/pedrooot/goatboard" }
+      {
+        "label": "GitHub",
+        "href": "https://github.com/pedrooot/goatboard"
+      }
     ]
   },
   "navigation": {
     "groups": [
       {
         "group": "Get started",
-        "pages": ["index", "quickstart"]
+        "pages": [
+          "index",
+          "quickstart"
+        ]
       },
       {
         "group": "Concepts",
@@ -41,6 +47,7 @@
           "guides/custom-agents",
           "guides/running-agents",
           "guides/pull-requests",
+          "guides/security-findings",
           "guides/cli",
           "guides/codex",
           "guides/claude-code"
@@ -58,7 +65,10 @@
       },
       {
         "group": "Project",
-        "pages": ["security", "development"]
+        "pages": [
+          "security",
+          "development"
+        ]
       }
     ]
   },

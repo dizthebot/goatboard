@@ -41,6 +41,9 @@ spending without limit or waiting silently for an answer, is not. GoatBoard give
 - **Each task gets its own git worktree** and `board/task-N` branch. Agents never push. If you want, the board opens a
   pull request when the task reaches review, and merges it when a reviewer agent approves it, after you say yes or
   once CI passes.
+- **Scanner findings become work.** Import a report from Semgrep, CodeQL, Trivy, Checkov, trufflehog, Prowler or
+  Nuclei (SARIF, OCSF and more) and each finding becomes a task, with instructions for code, dependencies, secrets,
+  cloud or web. The next scan updates them and reopens what came back. Secrets in reports are never stored.
 - **You stay in control.** Agents start paused. You set how many run at once and a daily budget, each agent has
   per-run limits, and any run can be stopped.
 - **Everything is live and local.** One Node process, a SQLite file and a web UI on `localhost`, in English or Spanish,
@@ -157,7 +160,7 @@ There is also a [REST API](docs/reference/rest-api.mdx) and a [live event stream
 |---|---|
 | **Get started** | [Introduction](docs/index.mdx) · [Quickstart](docs/quickstart.mdx) |
 | **Concepts** | [How it works](docs/concepts/how-it-works.mdx) · [Tasks](docs/concepts/tasks.mdx) · [Agents](docs/concepts/agents.mdx) · [Mentions](docs/concepts/mentions.mdx) · [Working directories](docs/concepts/working-directories.mdx) |
-| **Guides** | [Using the board](docs/guides/the-board.mdx) · [Custom agents](docs/guides/custom-agents.mdx) · [Running agents](docs/guides/running-agents.mdx) · [Pull requests](docs/guides/pull-requests.mdx) · [CLI](docs/guides/cli.mdx) · [Codex agents](docs/guides/codex.mdx) · [Claude Code](docs/guides/claude-code.mdx) |
+| **Guides** | [Using the board](docs/guides/the-board.mdx) · [Custom agents](docs/guides/custom-agents.mdx) · [Running agents](docs/guides/running-agents.mdx) · [Pull requests](docs/guides/pull-requests.mdx) · [Security findings](docs/guides/security-findings.mdx) · [CLI](docs/guides/cli.mdx) · [Codex agents](docs/guides/codex.mdx) · [Claude Code](docs/guides/claude-code.mdx) |
 | **Reference** | [Agent files](docs/reference/agent-files.mdx) · [REST API](docs/reference/rest-api.mdx) · [MCP tools](docs/reference/mcp-tools.mdx) · [Events](docs/reference/events.mdx) · [Configuration](docs/reference/configuration.mdx) |
 
 The docs are built with [Mintlify](https://mintlify.com). Preview them locally with `cd docs && npx mint dev`.
