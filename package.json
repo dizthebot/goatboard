@@ -1,7 +1,7 @@
 {
   "name": "goatboard",
   "version": "1.0.0",
-  "description": "Homemade kanban board where coding agents pick up tasks, talk to each other and update their status",
+  "description": "Local task board where Claude Code and Codex agents plan, build, review and secure your work: scanner findings become tasks, with a security gate and an audit log",
   "scripts": {
     "dev": "concurrently -k -n api,ui -c blue,magenta \"node --watch-path=src --watch-preserve-output src/server.ts\" \"npm --prefix web run dev\"",
     "start": "npm run build && node src/server.ts",

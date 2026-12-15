@@ -2510,6 +2510,7 @@ code {
 .sec-stats button.pill {
   cursor: pointer;
 }
-.btn {
+.btn,
+.chip {
   white-space: nowrap;
 }

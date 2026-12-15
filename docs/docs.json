@@ -2,7 +2,7 @@
   "$schema": "https://mintlify.com/docs.json",
   "theme": "mint",
   "name": "GoatBoard",
-  "description": "A local task board where Claude Code and Codex agents pick up work, talk in threads and move tasks across the columns.",
+  "description": "A local task board where Claude Code and Codex agents plan, build, review and secure your work: scanner findings become tasks, sensitive changes get a security review, and fixes are verified by the next scan.",
   "colors": {
     "primary": "#5b5bd6",
     "light": "#8586f5",

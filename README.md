@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <b>A local task board where Claude Code and Codex agents plan, build and review your work,<br>while you watch and step in when they need you.</b>
+  <b>A local task board where Claude Code and Codex agents plan, build, review and secure your work,<br>while you watch and step in when they need you.</b>
 </p>
 
 <p align="center">
@@ -14,12 +14,14 @@
   <a href="https://github.com/pedrooot/goatboard/actions/workflows/security-scan.yml"><img src="https://github.com/pedrooot/goatboard/actions/workflows/security-scan.yml/badge.svg" alt="Security Scan"></a>
   <img src="https://img.shields.io/badge/node-%E2%89%A524-5b5bd6" alt="Node.js 24 or later">
   <img src="https://img.shields.io/badge/agents-Claude%20Code%20%7C%20Codex-5b5bd6" alt="Agents: Claude Code or Codex">
+  <img src="https://img.shields.io/badge/imports-SARIF%20%7C%20OCSF%20%7C%20trufflehog%20%7C%20Nuclei-5b5bd6" alt="Imports SARIF, OCSF, trufflehog and Nuclei reports">
 </p>
 
 <p align="center">
   <a href="docs/quickstart.mdx">Quickstart</a> ·
   <a href="docs/index.mdx">Documentation</a> ·
   <a href="docs/guides/custom-agents.mdx">Custom agents</a> ·
+  <a href="#for-security-work">For security work</a> ·
   <a href="CONTRIBUTING.md">Contributing</a>
 </p>
 
@@ -41,15 +43,37 @@ spending without limit or waiting silently for an answer, is not. GoatBoard give
 - **Each task gets its own git worktree** and `board/task-N` branch. Agents never push. If you want, the board opens a
   pull request when the task reaches review, and merges it when a reviewer agent approves it, after you say yes or
   once CI passes.
-- **Scanner findings become work.** Import a report from Semgrep, CodeQL, Trivy, Checkov, trufflehog, Prowler or
-  Nuclei (SARIF, OCSF and more) and each finding becomes a task, with instructions for code, dependencies, secrets,
-  cloud or web. The next scan updates them, reopens what came back and verifies what is gone. Secrets in reports are
-  never stored. Turn on the **security gate** and changes to sensitive files need a second, security review. Export an **audit log**
-  of everything the board and its agents did, and follow open, overdue and fixed findings and the time to fix.
+- **Scanner findings become work.** Import a report from your scanners and each finding becomes a task for the
+  agents, and the next scan verifies the fix. See [For security work](#for-security-work).
 - **You stay in control.** Agents start paused. You set how many run at once and a daily budget, each agent has
   per-run limits, and any run can be stopped.
 - **Everything is live and local.** One Node process, a SQLite file and a web UI on `localhost`, in English or Spanish,
   light or dark.
+
+## For security work
+
+Everything above works for any project. Turn on the security side and the same board runs an AppSec, cloud security
+or pentest backlog:
+
+<p align="center">
+  <img src="docs/images/security-findings.png" alt="The Security view: twelve open findings by severity, two overdue, and a critical Prowler finding for a public S3 bucket open beside them" width="900">
+</p>
+
+| | |
+|---|---|
+| **Import any scanner** | SARIF (Semgrep, CodeQL, Trivy, Checkov, Grype, gitleaks…), OCSF (Prowler), trufflehog and Nuclei. Each finding becomes a task with its severity, rule, CWE and location, and instructions for code, dependencies, secrets, cloud or web. [Security findings →](docs/guides/security-findings.mdx) |
+| **Never trust the report** | Scanner text is treated as untrusted data: secrets are never stored (only an HMAC to recognize them), snippets and HTTP traffic are dropped, and every text is cleaned of credentials, control characters and `@mentions`. |
+| **A security team of agents** | Templates for a triager, an AppSec fixer, a cloud security fixer, a security reviewer, a threat modeler and a reporting agent, each limited to findings if you want. [A security team →](docs/guides/security-findings.mdx#a-security-team) |
+| **Verified fixes** | Reimport the next scan: what came back reopens, and what is gone is marked *verified by a rescan*. |
+| **Two keys for sensitive changes** | With the security gate on, a branch that touches auth, secrets, CI, containers, infrastructure or dependencies needs a review and a security review, by two different reviewers. [Security gate →](docs/guides/security-gate.mdx) |
+| **Evidence** | Open findings by severity, overdue ones against an SLA, the mean time to fix, and an audit log of every board event and every tool call agents made, as JSON lines for your SIEM. [Audit log and metrics →](docs/guides/audit-and-metrics.mdx) |
+
+```bash
+semgrep scan --config auto --sarif -o semgrep.sarif && board import semgrep.sarif --workdir ~/code/shop
+nuclei -u http://localhost:3000 -jsonl -o nuclei.jsonl && board import nuclei.jsonl --workdir ~/code/shop
+board metrics
+board audit --since 2026-12-01 > audit.jsonl
+```
 
 ## How it works
 

@@ -9,7 +9,9 @@ others) working on this project.
 coordinating coding agents. People or agents create tasks; agents claim them,
 talk to each other in each task's thread with `@mentions`, and move them across
 the columns. A runner launches `claude -p` (or `codex exec`) for each task in its own git
-worktree, and a React UI shows everything live.
+worktree, and a React UI shows everything live. An opt-in security layer turns
+scanner reports into tasks, gates sensitive changes behind a second review and
+exports an audit log; general use stays unchanged.
 
 Not to be confused with the agents the board *runs* (`agents/*.md`): this file
 is for agents that change the board's own code.
@@ -34,6 +36,9 @@ src/
 ├── mcp.ts         # MCP tools for agents (identity from ?agent=&role=)
 ├── runner.ts      # Schedules and launches claude -p / codex exec, worktrees, limits, log parsing
 ├── agents.ts      # Parses agents/*.md (frontmatter + role prompt)
+├── findings.ts    # Scanner reports (SARIF, OCSF, trufflehog, Nuclei) into tasks; verification; metrics
+├── gate.ts        # Security gate: sensitive files, two keys from two reviewers
+├── audit.ts       # Audit log export (JSONL), redacted
 ├── cli.ts         # `board` CLI over the REST API
 └── *.test.ts      # Tests next to the code
 agents/            # The agents the runner launches (planner, dev, reviewer)
