@@ -210,7 +210,13 @@ describe("importing", () => {
     assert.equal(f.importFindings({ report: codeql, workdir: "/repo/other" }).created.length, 1);
     // ~ is the home folder: the same findings as its absolute path
     f.importFindings({ report: codeql, workdir: join(homedir(), "code/shop") });
-    assert.equal(f.importFindings({ report: codeql, workdir: "~/code/shop" }).updated, 1);
+    const tilde = f.importFindings({ report: codeql, workdir: "~/code/shop" });
+    assert.equal(tilde.updated, 1);
+    const [fresh] = f.importFindings({
+      report: sarif([{ ruleId: "js/sql-injection", message: { text: "new" }, locations: [loc("src/new.js", 1)] }], [sqlRule]),
+      workdir: "~/code/shop",
+    }).created;
+    assert.equal(board.getTask(fresh).workdir, "~/code/shop", "the task keeps the folder as written, like any other task");
   });
 
   test("a done finding the scanner still reports is reopened; a dismissed one is left alone", () => {

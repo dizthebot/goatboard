@@ -26,7 +26,7 @@
 </p>
 
 <p align="center">
-  <img src=".github/assets/demo.gif" alt="A new bug goes from the planner to the dev, gets a pull request, the reviewer asks to merge it, you approve it from Needs you, and it ends merged and Done, live" width="900">
+  <img src=".github/assets/demo.gif" alt="A new bug goes from the planner to the dev, gets a pull request and is merged after you approve it. Then a Semgrep report is imported, the AppSec agent fixes the SQL injection it found, the security reviewer asks to merge the fix, and the security gate is turned on" width="900">
 </p>
 
 <p align="center"><sub>Mock data, and stand-ins for <code>claude</code> and <code>gh</code>: nothing in this recording cost money or touched GitHub. The interface, the MCP calls and the git branch are real.</sub></p>
