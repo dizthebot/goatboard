@@ -15,6 +15,8 @@ export interface AgentConfig {
   unassigned: boolean;
   /** may ask the board to merge a task's pull request (board.merge_task); the board does the merging */
   can_merge: boolean;
+  /** "findings": takes only security findings on its own, and other agents leave those to it (see runner.findingsScope) */
+  scope: Scope;
   /** which coding agent CLI runs it */
   engine: Engine;
   model?: string;
@@ -42,6 +44,9 @@ export const TOOL_PATTERN = /^[A-Za-z_][\w-]*(\([^\r\n,]+\))?$/;
 /** The CLIs an agent can run on: Claude Code (`claude -p`) or OpenAI Codex (`codex exec`). */
 export const ENGINES = ["claude", "codex"] as const;
 export type Engine = (typeof ENGINES)[number];
+/** What an agent takes on its own: any task, or only tasks made from security findings. */
+export const SCOPES = ["all", "findings"] as const;
+export type Scope = (typeof SCOPES)[number];
 /** Codex sandbox modes. danger-full-access is left out on purpose, like bypassPermissions. */
 export const SANDBOXES = ["read-only", "workspace-write"] as const;
 export type Sandbox = (typeof SANDBOXES)[number];
@@ -72,6 +77,7 @@ function parse(file: string): AgentConfig {
     picks: fm.picks === "review" ? "review" : "todo",
     unassigned: bool(fm.unassigned, false),
     can_merge: bool(fm.can_merge, false),
+    scope: fm.scope === "findings" ? "findings" : "all",
     // raw values: validateAgent rejects anything that is not a known engine or sandbox
     engine: (fm.engine || "claude") as Engine,
     model: fm.model || undefined,
@@ -176,6 +182,7 @@ export function validateAgent(input: Partial<AgentInput>): AgentInput {
     picks: input.picks === "review" ? "review" : "todo",
     unassigned: !!input.unassigned,
     can_merge: input.can_merge === true,
+    scope: input.scope === "findings" ? "findings" : "all",
     engine: engine as Engine,
     model: model || undefined,
     sandbox: engine === "codex" && sandbox ? (sandbox as Sandbox) : undefined,
@@ -199,6 +206,7 @@ export function serializeAgent(a: AgentInput): string {
     `picks: ${a.picks}`,
     `unassigned: ${a.unassigned}`,
     a.can_merge && "can_merge: true",
+    a.scope === "findings" && "scope: findings",
     a.engine !== "claude" && `engine: ${a.engine}`,
     a.model && `model: ${a.model}`,
     a.sandbox && `sandbox: ${a.sandbox}`,
@@ -258,6 +266,7 @@ export function agentSummaries(agents: AgentConfig[], state: AgentState[]) {
     picks: a.picks,
     takes_unassigned: a.unassigned,
     can_merge: a.can_merge,
+    only_security_findings: a.scope === "findings",
     enabled: a.enabled,
     status: live.get(a.name)?.status ?? "idle",
     current_task: live.get(a.name)?.current_task ?? null,

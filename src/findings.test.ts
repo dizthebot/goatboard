@@ -11,7 +11,8 @@ const dir = mkdtempSync(join(tmpdir(), "goatboard-test-"));
 process.env.BOARD_DB = join(dir, "board.db");
 const board = await import("./db.ts");
 const f = await import("./findings.ts");
-const { findingNotes } = await import("./runner.ts");
+const { findingNotes, findingsScope } = await import("./runner.ts");
+const { validateAgent, serializeAgent } = await import("./agents.ts");
 after(() => rmSync(dir, { recursive: true, force: true }));
 
 function reset() {
@@ -268,5 +269,54 @@ describe("instructions for agents", () => {
     assert.match(findingNotes("review", cloud), /least permissive/);
     assert.equal(findingNotes("mention", cloud), "");
     assert.equal(findingNotes("work", board.createTask({ title: "plain" }).id), "");
+  });
+});
+
+describe("who takes findings (agent scope)", () => {
+  beforeEach(reset);
+  const agent = (o: Record<string, unknown>) => ({ ...validateAgent({ name: "agent-x", ...o }), file: "" });
+  const planner = agent({ name: "planner", unassigned: true });
+  const reviewer = agent({ name: "reviewer", picks: "review" });
+  const triage = agent({ name: "triage", unassigned: true, scope: "findings" });
+  const secreview = agent({ name: "secreview", picks: "review", scope: "findings" });
+
+  test("scope is read, written and defaults to all", () => {
+    assert.equal(agent({}).scope, "all");
+    assert.equal(triage.scope, "findings");
+    assert.match(serializeAgent(triage), /^scope: findings$/m);
+    assert.doesNotMatch(serializeAgent(planner), /scope/);
+  });
+
+  test("general agents leave findings to a specialist for the same step, and only then", () => {
+    assert.equal(findingsScope(planner, [planner, reviewer]), undefined);
+    assert.equal(findingsScope(planner, [planner, triage]), "skip");
+    assert.equal(findingsScope(reviewer, [reviewer, triage]), undefined, "a triager does not review");
+    assert.equal(findingsScope(reviewer, [reviewer, secreview]), "skip");
+    assert.equal(findingsScope(reviewer, [reviewer, { ...secreview, enabled: false }]), undefined, "a disabled specialist does not count");
+    assert.equal(findingsScope(triage, [planner, triage]), "only");
+  });
+
+  test("claims follow the scope; a task assigned by name is claimable either way", () => {
+    const plain = board.createTask({ title: "plain" });
+    const [finding] = f.importFindings({ report: codeql, status: "todo" }).created;
+    assert.equal(board.claimTask("planner", { unassigned: true, findings: "skip" })?.id, plain.id);
+    assert.equal(board.claimTask("planner", { unassigned: true, findings: "skip" }), null);
+    assert.equal(board.claimTask("triage", { unassigned: true, findings: "only" })?.id, finding);
+
+    const other = board.createTask({ title: "for appsec", assignee: "appsec" });
+    assert.equal(board.claimTask("appsec", { unassigned: false, findings: "only" })?.id, other.id);
+
+    board.updateTask(plain.id, { status: "review" });
+    board.updateTask(finding, { status: "review" });
+    assert.equal(board.claimTask("secreview", { from: "review", findings: "only" })?.id, finding);
+    assert.equal(board.claimTask("reviewer", { from: "review", findings: "skip" })?.id, plain.id);
+  });
+
+  test("an agent that cannot edit gets no fixing instructions", () => {
+    const [id] = f.importFindings({ report: codeql }).created;
+    const readOnly = agent({ name: "triage", permission_mode: "default", allowed_tools: ["Read", "Grep"] });
+    assert.match(findingNotes("work", id, readOnly), /false positive/);
+    assert.doesNotMatch(findingNotes("work", id, readOnly), /write a test/);
+    assert.match(findingNotes("work", id, agent({ allowed_tools: ["Read", "Edit"] })), /write a test/);
   });
 });

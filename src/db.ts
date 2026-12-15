@@ -490,6 +490,11 @@ export interface ClaimOpts {
   from?: "todo" | "review";
   /** also claim tasks with no assignee (default true for manual claims) */
   unassigned?: boolean;
+  /**
+   * Security findings (tasks made from a scanner's report): "only" takes nothing else on its own, "skip" leaves them
+   * to agents that take only those. A task assigned to the agent by name or role is claimable either way.
+   */
+  findings?: "only" | "skip";
 }
 
 /** Atomically claim a specific task, or the best ready one for this agent. */
@@ -498,8 +503,10 @@ export function claimTask(agent: string, opts: ClaimOpts = {}): Task | null {
   const from = opts.from ?? "todo";
   const to = from === "todo" ? "in_progress" : "review";
   const unassigned = opts.unassigned ?? true;
+  const isFinding = "EXISTS (SELECT 1 FROM findings f WHERE f.task_id = t.id)";
+  const scope = opts.findings === "only" ? isFinding : opts.findings === "skip" ? `NOT ${isFinding}` : "1";
   // reviews are picked regardless of who did the work
-  const who = from === "review" ? "1" : `(t.assignee IN (?, ?)${unassigned ? " OR t.assignee IS NULL" : ""})`;
+  const who = from === "review" ? scope : `(t.assignee IN (?, ?)${unassigned ? ` OR (t.assignee IS NULL AND ${scope})` : ""})`;
   // an epic with subtasks is a container: its subtasks are the work, so nobody claims it from To do
   const notContainer = from === "todo" ? " AND NOT (t.type = 'epic' AND EXISTS (SELECT 1 FROM tasks c WHERE c.parent_id = t.id))" : "";
   const whoArgs = from === "review" ? [] : [agent, opts.role ?? agent];

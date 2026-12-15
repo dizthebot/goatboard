@@ -112,6 +112,36 @@ On top of the bug instructions, agents working on a finding get instructions for
 Rotating a credential, changing a live cloud account and cleaning git history are left to you on purpose: they need
 access an agent should not have.
 
+## A security team
+
+Findings work with the default agents: the planner assigns them, the dev fixes them, the reviewer reviews them. For
+more, the agent editor has a security team under **Security**, each with the fewest permissions its job needs:
+
+| Template | Name | Takes | Can change code | What it does |
+|---|---|---|---|---|
+| **Triage** | `triage` | Unassigned findings in *To do* | No | Decides whether a finding is real and reachable, looks for others with the same cause, then routes it to `appsec` or `cloudsec` with a note, or blocks it for you to dismiss. |
+| **AppSec fix** | `appsec` | Findings assigned to it | Yes | Writes a test that attacks the weakness, fixes the root cause, fixes the same pattern nearby. Updates lockfiles without running install scripts. |
+| **Cloud fix** | `cloudsec` | Findings assigned to it | Yes | Fixes cloud findings in Terraform, CloudFormation or Kubernetes with the least permissive setting. Runs only offline tools (`terraform fmt`, `validate`, `tflint`, `checkov`), never `plan`, `apply` or a cloud CLI. |
+| **Review** | `secreview` | Findings in *Review* | No | Checks the fix at its root and that the test is a real attack; runs the tests. |
+| **Threat model** | `threat-model` | Tasks assigned to it | No | Threat-models a feature or a part of the code with STRIDE, posts it, and creates a task per mitigation. |
+| **Report** | `pentest-report` | Tasks assigned to it | Report file only | Writes a Markdown report from the board's findings: summary, table by severity, one section per finding, never a secret value. |
+| **Audit** | `security` | Tasks assigned to it | No | Audits code without a scanner and posts what it finds. |
+
+Triage, AppSec fix, Cloud fix and Review are marked **Only security findings** (`scope: findings`). While such an
+agent is enabled, the general agents doing the same step leave findings to it, and to no one else:
+
+- With `triage`, the planner no longer takes unassigned findings.
+- With `secreview`, the reviewer no longer reviews findings, and keeps reviewing everything else.
+- Without them, findings go through the planner, the dev and the reviewer as before.
+
+A typical flow: import a report, move the findings you want fixed to *To do*. `triage` routes each one (or blocks a
+false positive for you), `appsec` or `cloudsec` fixes it on the task's branch, `secreview` reviews it. With
+[Pull requests](/guides/pull-requests) on, the board opens the pull request and, if you let `secreview` ask, merges it.
+The next scan reopens anything that came back.
+
+To get a threat model or a report, create a task such as "Threat model the checkout flow" or "Security report for
+~/code/shop" and assign it to `threat-model` or `pentest-report`.
+
 ## What the board keeps
 
 A scanner's report quotes the scanned code, and sometimes the secrets in it. The board keeps as little of it as it

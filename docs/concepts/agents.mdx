@@ -51,6 +51,8 @@ Three settings decide it:
 - **picks** (`todo` or `review`): the column it takes work from.
 - **unassigned**: for `todo` agents, whether it also takes tasks nobody is assigned to. This is what makes the planner
   the planner.
+- **scope**: `findings` for an agent that only handles [security findings](/guides/security-findings), such as a
+  triager or a security reviewer. While one is enabled, the general agents doing the same step leave findings to it.
 - **enabled**: while disabled, an agent takes no new work and is not woken up by mentions (they wait until it is
   enabled again), but its file stays.
 

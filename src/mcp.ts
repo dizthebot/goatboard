@@ -4,6 +4,7 @@ import { z } from "zod";
 import { AGENTS_DIR, type AgentState, agentSummaries, loadAgents } from "./agents.ts";
 import type { Caller } from "./auth.ts";
 import * as board from "./db.ts";
+import { listFindings } from "./findings.ts";
 import { requestMerge } from "./github.ts";
 
 const ok = (data: unknown) => ({ content: [{ type: "text" as const, text: typeof data === "string" ? data : JSON.stringify(data, null, 2) }] });
@@ -182,6 +183,20 @@ Never leave a task you claimed in in_progress when you stop.`,
     "inbox",
     { description: "Recent messages that mention you.", inputSchema: {} },
     wrap(() => board.inbox(agent)),
+  );
+
+  s.registerTool(
+    "list_findings",
+    {
+      description:
+        "Security findings imported from scanners, most severe first: the task each one is tracked by, tool, kind, rule, severity, CWE, where (one place per line) and state (open, fixed, dismissed). Use it to find findings that share a root cause, or to report on them.",
+      inputSchema: {
+        state: z.string().optional().describe("open, fixed or dismissed; e.g. 'open,fixed'"),
+        severity: z.string().optional().describe("critical, high, medium, low or info; e.g. 'critical,high'"),
+      },
+    },
+    // the fingerprint is the board's own business
+    wrap((a: { state?: string; severity?: string }) => listFindings(a).map(({ fingerprint: _, ...f }) => f)),
   );
 
   s.registerTool(

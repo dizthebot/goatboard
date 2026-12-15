@@ -53,3 +53,24 @@ describe("merge_task", () => {
     assert.match(board.getTask(t.id).messages.at(-1)!.body, /^Refused dev's merge request: dev may not merge/);
   });
 });
+
+describe("list_findings", () => {
+  test("lists findings without their fingerprints", async () => {
+    const { importFindings } = await import("./findings.ts");
+    const report = JSON.stringify([
+      { "template-id": "git-config", info: { name: "Git config exposed", severity: "medium" }, "matched-at": "http://localhost:3000/.git/config" },
+    ]);
+    importFindings({ report });
+    const req = new Request("http://127.0.0.1/mcp", {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "list_findings", arguments: { state: "open" } } }),
+    });
+    const res = await handleMcp(req, { kind: "run", agent: "triage", role: "triage", run_id: 1 });
+    const out = JSON.parse(((await res.json()).result as { content: { text: string }[] }).content[0].text);
+    assert.equal(out.length, 1);
+    assert.equal(out[0].tool, "nuclei");
+    assert.equal(out[0].state, "open");
+    assert.equal("fingerprint" in out[0], false);
+  });
+});

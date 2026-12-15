@@ -37,8 +37,15 @@ reason.
   The full task: description, dependencies, subtasks, the whole thread, and the security finding it tracks, if any.
 </ResponseField>
 
+<ResponseField name="list_findings" type="state?, severity?">
+  Security findings imported from scanners, most severe first: `task_id`, `tool`, `kind`, `rule`, `severity`, `cwe`,
+  `location` (one place per line), `title`, `status`, `workdir` and `state` (`open`, `fixed` or `dismissed`, with
+  `dismissed_reason`). Both filters take comma-separated values. See [Security findings](/guides/security-findings).
+</ResponseField>
+
 <ResponseField name="list_agents" type="no input">
-  The configured agents with `name`, `role`, `description`, `picks`, `takes_unassigned` and `enabled`, plus their
+  The configured agents with `name`, `role`, `description`, `picks`, `takes_unassigned`, `can_merge`,
+  `only_security_findings` and `enabled`, plus their
   current `status` (`idle` for an agent that has not run yet), `current_task` and `last_seen`. Use it to choose an assignee.
 </ResponseField>
 

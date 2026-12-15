@@ -32,6 +32,7 @@ You are the reviewer. You review tasks in the "review" column.
 | `description` | empty | One line on what the agent is for. Returned by `list_agents`; the planner uses it to choose an assignee. |
 | `picks` | `todo` | The column it takes work from: `todo` or `review`. Any other value means `todo`. |
 | `unassigned` | `false` | With `picks: todo`, also take tasks with no assignee. |
+| `scope` | `all` | `findings`: on its own, take only tasks made from [security findings](/guides/security-findings), and have the general agents with the same `picks` (for `todo`, those taking unassigned tasks) leave those tasks to it. Tasks assigned to it by name or role are taken either way. Any other value is `all`. |
 | `can_merge` | `false` | May ask the board to merge a pull request it approved (`board.merge_task`). Only matters for agents with `picks: review`, and only when merging is turned on. See [Pull requests](/guides/pull-requests#merging). |
 | `engine` | `claude` | `claude` (Claude Code) or `codex` (OpenAI Codex). Any other value means `claude`. See [Codex agents](/guides/codex). |
 | `model` | the CLI's default | Passed as `--model`: for Claude, an alias such as `sonnet`, `opus`, `haiku`, or a model id; for Codex, a model id. |

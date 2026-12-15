@@ -117,6 +117,8 @@ export interface AgentConfig {
   picks: "todo" | "review";
   unassigned: boolean;
   can_merge?: boolean;
+  /** "findings": takes only security findings on its own, and other agents leave those to it */
+  scope?: "all" | "findings";
   engine: "claude" | "codex";
   model?: string;
   sandbox?: "read-only" | "workspace-write";

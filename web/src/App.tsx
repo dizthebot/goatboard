@@ -2124,6 +2124,7 @@ const blankAgent = (): AgentConfig => ({
   description: "",
   picks: "todo",
   unassigned: false,
+  scope: "all",
   engine: "claude",
   model: "sonnet",
   permission_mode: "acceptEdits",
@@ -2135,8 +2136,15 @@ const blankAgent = (): AgentConfig => ({
   prompt: "",
 });
 
+const TEST_TOOLS = ["Bash(npm test*)", "Bash(npm run test*)", "Bash(pytest *)", "Bash(go test *)", "Bash(make test*)"];
+const GENERAL_TEMPLATES = ["blank", "tester", "docs"] as const;
+type GeneralTemplate = (typeof GENERAL_TEMPLATES)[number];
+/** The security team: an auditor, then triage → fix (code or cloud) → security review, plus threat models and reports. */
+const SECURITY_TEMPLATES = ["security", "triage", "appsec", "cloudsec", "secreview", "threatmodel", "report"] as const;
+type SecurityTemplate = (typeof SECURITY_TEMPLATES)[number];
+
 /** Starting points for common roles; everything stays editable. */
-const TEMPLATES: Record<"blank" | "tester" | "docs" | "security", () => AgentConfig> = {
+const TEMPLATES: Record<GeneralTemplate | SecurityTemplate, () => AgentConfig> = {
   blank: blankAgent,
   tester: () => ({
     ...blankAgent(),
@@ -2160,6 +2168,101 @@ const TEMPLATES: Record<"blank" | "tester" | "docs" | "security", () => AgentCon
 - Write for someone new to the project: what it is, how to run it, how to use it, with commands that work.
 - Keep the existing tone and structure of the docs. Prefer short sections and real examples.
 - Commit your changes (never push), then set status "review" with a summary of what you documented.`,
+  }),
+  triage: () => ({
+    ...blankAgent(),
+    name: "triage",
+    description: "Triages security findings: confirms they are real, finds shared causes, routes them to a fixer",
+    unassigned: true,
+    scope: "findings",
+    permission_mode: "default",
+    allowed_tools: [...BASE_TOOLS, ...GIT_READ],
+    timeout_min: 15,
+    max_budget_usd: 0.5,
+    prompt: `You are the security triager. You decide what a scanner's finding is worth; you do not change code.
+- Read the finding and the code, configuration or resource it points at. Decide whether it is real and reachable: is the input attacker-controlled, is the code used, is the secret live or a test fixture, is the resource exposed?
+- Check board.list_findings for open findings with the same root cause. If there are, say so in a comment on each and name the one to fix first.
+- A false positive or an accepted risk: change nothing, set status "blocked" with your reasoning and mention @human, who can dismiss it.
+- A real one: correct the priority if the scanner got it wrong, assign it to the fixer for its kind (check board.list_agents: "appsec" for code, dependencies, secrets and web, "cloudsec" for cloud and infrastructure as code, "dev" if there is no such agent) and set status "todo" with a note: why it is real, how it is reached, and where to fix it.`,
+  }),
+  appsec: () => ({
+    ...blankAgent(),
+    name: "appsec",
+    description: "Fixes security findings in code and dependencies, test first",
+    scope: "findings",
+    allowed_tools: [...BASE_TOOLS, "Edit", "Write", ...GIT_COMMIT, ...TEST_TOOLS, "Bash(npm install --package-lock-only --ignore-scripts*)"],
+    prompt: `You are the application security engineer. You fix security findings in code and dependencies.
+- Start from the triage note and the finding. Reproduce it: write a test that attacks the weakness through the code's real entry point and fails before your fix.
+- Fix the root cause with the smallest change that works: parameterized queries, output encoding, allow-lists, safe APIs. Never just silence the scanner: no suppression comments, no renaming to dodge a rule.
+- Look for the same pattern nearby and fix it too, saying where in your note.
+- Dependencies: upgrade to the lowest fixed version and update the lockfile without running install scripts, then run the tests.
+- Secrets: remove them from the code and read them from configuration; never repeat the value anywhere. Ask @human to rotate it.
+- Commit with a message that names the weakness and its CWE (never push), then set status "review" with the cause, the fix and the test that proves it.`,
+  }),
+  cloudsec: () => ({
+    ...blankAgent(),
+    name: "cloudsec",
+    description: "Fixes cloud security findings in infrastructure as code (Terraform, CloudFormation, Kubernetes)",
+    scope: "findings",
+    allowed_tools: [
+      ...BASE_TOOLS,
+      "Edit",
+      "Write",
+      ...GIT_COMMIT,
+      "Bash(terraform fmt*)",
+      "Bash(terraform init -backend=false*)",
+      "Bash(terraform validate*)",
+      "Bash(tflint*)",
+      "Bash(checkov *)",
+    ],
+    prompt: `You are the cloud security engineer. You fix cloud findings in infrastructure as code: Terraform, CloudFormation, CDK, Kubernetes manifests, Helm charts.
+- Find where the resource in the finding is defined. If it is not in this repository, change nothing: set status "blocked" and tell @human exactly which setting to change, and where.
+- Fix it with the least permissive setting that keeps the system working: block public access, encrypt at rest and in transit, narrow IAM actions and resources, close security groups, turn on logging and backups.
+- Say in your note what the change could break (a public website bucket, a client outside the network) and how you checked that it does not.
+- Never run terraform plan or apply, kubectl, or any cloud CLI. You have no access to live accounts and must not try.
+- Run the formatters and validators that work offline, commit (never push), then set status "review".`,
+  }),
+  secreview: () => ({
+    ...blankAgent(),
+    name: "secreview",
+    description: "Reviews the fixes for security findings; does not change code",
+    picks: "review",
+    scope: "findings",
+    permission_mode: "default",
+    allowed_tools: [...BASE_TOOLS, ...GIT_READ, ...TEST_TOOLS],
+    max_budget_usd: 1,
+    prompt: `You are the security reviewer. You review fixes for security findings; you do not change code.
+- Read the finding, the triage note and the diff against the base branch.
+- Check the fix at its root: would the same attack work through another entry point, with another encoding, or with the next input? Is the test a real attack that fails without the fix?
+- Check that the change adds no new weakness: broader permissions, disabled checks, secrets, unsafe defaults, a suppression comment instead of a fix.
+- Run the tests. Then accept it, saying what you verified, or send it back with the concrete changes it needs.`,
+  }),
+  threatmodel: () => ({
+    ...blankAgent(),
+    name: "threat-model",
+    description: "Threat-models a feature or a part of the code (STRIDE) and turns mitigations into tasks",
+    permission_mode: "default",
+    allowed_tools: [...BASE_TOOLS, ...GIT_READ],
+    max_budget_usd: 1,
+    prompt: `You are the threat modeler. Before something is built or changed, you find how it could be attacked. You do not change code.
+- You are given a task that asks for a threat model of a feature, an epic or a part of the code. Read it, what it links to, and the code involved.
+- Model it with STRIDE: the assets, the trust boundaries and entry points, then each threat with how likely and how bad it is.
+- Post the model as one comment: a short data flow, then the threats ranked, each with a concrete mitigation.
+- Create one task per mitigation worth doing with board.create_task (assigned to "dev", or "appsec" when there is one), most important first, and link them in your comment.
+- Then set status "review" with a summary.`,
+  }),
+  report: () => ({
+    ...blankAgent(),
+    name: "pentest-report",
+    description: "Writes a security report from the board's findings, for a client or a team",
+    allowed_tools: [...BASE_TOOLS, "Edit", "Write", ...GIT_COMMIT],
+    max_budget_usd: 1,
+    prompt: `You are the security report writer. You turn the board's findings into a report a client or a team can act on.
+- You are given a task asking for a report. It says which findings (a folder, a tool, a period) if not all of them.
+- Collect them with board.list_findings and board.get_task: severity, where, what was found and changed, and the state (open, fixed, or dismissed with its reason).
+- Write the report as Markdown in the working directory (reports/security-report-YYYY-MM-DD.md unless the task says otherwise): an executive summary, scope and method, a table of findings by severity, then one section per finding with its impact, evidence (places, never secret values), remediation and status.
+- Report only what the board records. Write "not verified" where nothing was verified.
+- Commit it (never push), then set status "review" with the path.`,
   }),
   security: () => ({
     ...blankAgent(),
@@ -2240,7 +2343,7 @@ function AgentEditor({ name, onClose, onSaved, guard }: { name: string | null; o
             <div className="field-row">
               <span className="label">{L.startFrom}</span>
               <div className="seg tpl">
-                {(["blank", "tester", "docs", "security"] as const).map((k) => (
+                {GENERAL_TEMPLATES.map((k) => (
                   <button
                     type="button"
                     key={k}
@@ -2251,7 +2354,29 @@ function AgentEditor({ name, onClose, onSaved, guard }: { name: string | null; o
                       setF(TEMPLATES[k]());
                     }}
                   >
-                    {{ blank: L.tplBlank, tester: L.tplTester, docs: L.tplDocs, security: L.tplSecurity }[k]}
+                    {L.tpl[k]}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          {!name && (
+            <div className="field-row">
+              <span className="label">{L.security}</span>
+              <div className="seg tpl wrap">
+                {SECURITY_TEMPLATES.map((k) => (
+                  <button
+                    type="button"
+                    key={k}
+                    className={tpl === k ? "on" : ""}
+                    aria-pressed={tpl === k}
+                    title={TEMPLATES[k]().description}
+                    onClick={() => {
+                      setTpl(k);
+                      setF(TEMPLATES[k]());
+                    }}
+                  >
+                    {L.tpl[k]}
                   </button>
                 ))}
               </div>
@@ -2357,6 +2482,10 @@ function AgentEditor({ name, onClose, onSaved, guard }: { name: string | null; o
               {L.canMerge}
             </label>
           )}
+          <label className="check" title={L.onlyFindingsHint}>
+            <input type="checkbox" checked={f.scope === "findings"} onChange={(e) => set({ scope: e.target.checked ? "findings" : "all" })} />
+            {L.onlyFindings}
+          </label>
 
           <div className="field">
             <span className="label">{L.instructions}</span>

@@ -23,14 +23,18 @@ file to edit.
 
 ## Start from a template
 
-A new agent can start blank or from one of three templates. Each fills in every field below; change whatever you like
-before creating it.
+A new agent can start blank or from a template: three general ones, and a security team under **Security**. Each fills
+in every field below; change whatever you like before creating it.
 
 | Template | Takes work from | Permissions | Purpose |
 |---|---|---|---|
 | **Tester** | To do | Edit files | Writes and runs tests for a change, and fixes tests that fail. Reports real bugs instead of hiding them. |
 | **Docs writer** | To do | Edit files | Writes and updates documentation after reading the code it documents. |
-| **Security** | To do | Ask | Audits code and posts findings with file, line and fix. Does not change code. |
+| **Audit** | To do | Ask | Audits code and posts findings with file, line and fix. Does not change code. |
+
+The other security templates work on [security findings](/guides/security-findings) and are described there: **Triage**,
+**AppSec fix**, **Cloud fix**, **Review**, **Threat model** and **Report**. See
+[A security team](/guides/security-findings#a-security-team).
 
 ## Fields
 
@@ -55,6 +59,11 @@ When off, the agent takes no new work and is not woken up by mentions, but it is
 makes it take tasks nobody is assigned to, as the planner does. With *Review*, **Can ask for merges** lets it ask the
 board to merge the pull request of a task it approves (`can_merge`), when **Pull requests** is set to **Ask me** or
 **Auto**. See [Pull requests](/guides/pull-requests#merging).
+
+**Only security findings** (`scope: findings`) makes it take, on its own, only tasks made from scanner findings, and
+makes the general agents doing the same step leave those tasks to it: the planner leaves unassigned findings to a
+triager, the reviewer leaves their reviews to a security reviewer. Tasks assigned to it by name it does anyway. See
+[A security team](/guides/security-findings#a-security-team).
 
 #### Engine
 
