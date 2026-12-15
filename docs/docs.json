@@ -52,6 +52,7 @@
           "guides/audit-and-metrics",
           "guides/cli",
           "guides/codex",
+          "guides/gemini",
           "guides/claude-code"
         ]
       },

@@ -1,6 +1,6 @@
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { chmodSync, createWriteStream, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, createWriteStream, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { AGENTS_DIR, type AgentConfig, loadAgents, sandboxFor, TOOL_PATTERN } from "./agents.ts";
@@ -97,6 +97,13 @@ const ENV_NAMES = new Set([
 const ENV_PREFIXES = ["LC_", "XDG_", "ANTHROPIC_"];
 /** What codex needs on top: its home and login (CODEX_HOME, CODEX_API_KEY), and OpenAI's (OPENAI_API_KEY…). */
 const CODEX_ENV_PREFIXES = ["CODEX_", "OPENAI_"];
+/** What gemini needs on top: its own settings (GEMINI_API_KEY, GEMINI_MODEL…) and Google Cloud's (Vertex AI, ADC). */
+const GEMINI_ENV_PREFIXES = ["GEMINI_", "GOOGLE_"];
+const ENGINE_ENV_PREFIXES: Record<AgentConfig["engine"], string[]> = {
+  claude: ENV_PREFIXES,
+  codex: [...ENV_PREFIXES, ...CODEX_ENV_PREFIXES],
+  gemini: [...ENV_PREFIXES, ...GEMINI_ENV_PREFIXES],
+};
 export function agentEnv(source: NodeJS.ProcessEnv = process.env, engine: AgentConfig["engine"] = "claude"): NodeJS.ProcessEnv {
   const extra = new Set(
     (source.BOARD_AGENT_ENV ?? "")
@@ -106,7 +113,7 @@ export function agentEnv(source: NodeJS.ProcessEnv = process.env, engine: AgentC
   );
   const env: NodeJS.ProcessEnv = {};
   for (const [k, v] of Object.entries(source)) {
-    const prefixes = engine === "codex" ? [...ENV_PREFIXES, ...CODEX_ENV_PREFIXES] : ENV_PREFIXES;
+    const prefixes = ENGINE_ENV_PREFIXES[engine] ?? ENV_PREFIXES;
     if (ENV_NAMES.has(k) || extra.has(k) || prefixes.some((p) => k.startsWith(p))) env[k] = v;
   }
   return env;
@@ -229,6 +236,39 @@ function parseCodex(j: any): LogLine | null | undefined {
   return undefined;
 }
 
+/** Gemini CLI `--output-format stream-json` events. Returns undefined for lines that are not Gemini events. */
+function parseGemini(j: any): LogLine | null | undefined {
+  switch (j.type) {
+    case "board.start":
+      if (j.engine !== "gemini") return undefined;
+      return { kind: "init", text: `gemini · model ${j.model ?? "default"} · approval mode ${j.approval_mode}` };
+    case "init":
+      return { kind: "init", text: `session ${j.session_id} · model ${j.model}` };
+    case "message":
+      return j.role === "assistant" && str(j.content).trim() ? { kind: "text", text: str(j.content).trim() } : null;
+    case "tool_use": {
+      const name = str(j.tool_name);
+      if (name === "run_shell_command") return { kind: "tool", text: `$ ${clip(str(j.parameters?.command))}` };
+      return { kind: "tool", text: `${name.replace(/^mcp_board_/, "board.")} ${clip(JSON.stringify(j.parameters ?? {}))}` };
+    }
+    case "tool_result":
+      return j.status === "error" ? { kind: "error", text: clip(str(j.error?.message) || str(j.output) || "tool failed", 500) } : null;
+    case "error":
+      if (!("severity" in j)) return undefined;
+      return { kind: j.severity === "error" ? "error" : "stderr", text: clip(str(j.message), 500) };
+    case "result": {
+      // claude's result has a subtype; gemini's a status and its token counts
+      if ("subtype" in j || !("status" in j)) return undefined;
+      const s = j.stats ?? {};
+      const tokens = `${s.input_tokens ?? "?"} tokens in, ${s.output_tokens ?? "?"} out${s.tool_calls != null ? ` · ${s.tool_calls} tool calls` : ""}`;
+      return j.status === "success"
+        ? { kind: "result", text: `completed · ${tokens}` }
+        : { kind: "error", text: `failed: ${clip(str(j.error?.message), 500)} · ${tokens}` };
+    }
+  }
+  return undefined;
+}
+
 /** Turns one line of a run's output into something readable. Never throws: the output is the agent's. */
 export function parseLine(line: string): LogLine | null {
   let j: any;
@@ -249,6 +289,8 @@ const str = (v: unknown) => (typeof v === "string" ? v : "");
 
 function describeLine(j: any): LogLine | null {
   if (j.type === "stderr") return { kind: "stderr", text: str(j.text) };
+  const gemini = parseGemini(j);
+  if (gemini !== undefined) return gemini;
   const codex = parseCodex(j);
   if (codex !== undefined) return codex;
   if (j.type === "system" && j.subtype === "init") return { kind: "init", text: `session ${j.session_id} · model ${j.model}` };
@@ -405,7 +447,8 @@ export function gateNotes(kind: board.Run["kind"], taskId: number, agent: AgentC
 const canEdit = (a: AgentConfig) =>
   a.engine === "codex"
     ? sandboxFor(a) !== "read-only"
-    : a.permission_mode !== "plan" && a.allowed_tools.some((t) => /^(Edit|Write|MultiEdit)\b/.test(t));
+    : a.permission_mode !== "plan" &&
+      ((a.engine === "gemini" && a.permission_mode === "acceptEdits") || a.allowed_tools.some((t) => /^(Edit|Write|MultiEdit)\b/.test(t)));
 
 /** What fixing, and reviewing the fix of, a scanner's finding takes, by the kind of finding. */
 export function findingNotes(kind: board.Run["kind"], taskId: number, agent?: AgentConfig) {
@@ -449,7 +492,7 @@ export function mergesHere(agent: Pick<AgentConfig, "can_merge">, taskId: number
 
 function buildPrompt(kind: board.Run["kind"], agent: AgentConfig, taskId: number, workdir: string, wakeMsg?: board.Message) {
   const common = `You are agent "${agent.name}" (role: ${agent.role}) on a shared task board, reachable through the "board" MCP tools.
-Your working directory is ${workdir}. Only modify files inside it.${agent.engine === "claude" ? "\nRun one command per Bash call: a command chained with ;, && or | needs every part to be allowed, or it is denied." : ""}
+Your working directory is ${workdir}. Only modify files inside it.${agent.engine === "codex" ? "" : "\nRun one command per shell call: a command chained with ;, && or | needs every part to be allowed, or it is denied."}
 
 ${describe(taskId)}
 ${typeNotes(kind, (board.getTask(taskId) as board.Task).type)}${findingNotes(kind, taskId, agent)}${gateNotes(kind, taskId, agent)}`;
@@ -571,6 +614,140 @@ export function codexCommand(agent: AgentConfig, prompt: string, workdir: string
   return { bin: "codex", args, sandbox };
 }
 
+// ---------- gemini ----------
+
+/** The agent's permission mode as Gemini CLI's approval mode. yolo is never used, like bypassPermissions. */
+export const GEMINI_APPROVAL: Record<string, string> = { default: "default", acceptEdits: "auto_edit", plan: "plan" };
+
+const regexEscape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const toml = (v: unknown) => JSON.stringify(v);
+
+/**
+ * The run's Gemini CLI policy (TOML, loaded with --policy at the user tier): the board's MCP tools allowed, the agent's
+ * allowed tools translated, and the same denials as DENIED_TOOLS at the highest priority. In headless mode anything a
+ * policy would ask about is denied, so what is not allowed here (or by the approval mode) does not run.
+ */
+export function geminiPolicy(agent: Pick<AgentConfig, "allowed_tools">, tokenFile: string, logDir: string): string {
+  const rules: Record<string, unknown>[] = [
+    { toolName: "*", mcpName: "board", decision: "allow", priority: 900 },
+    {
+      toolName: "run_shell_command",
+      commandPrefix: ["git config", "git -c", "git -C", "git push", "git merge", "gh"],
+      decision: "deny",
+      priority: 999,
+      denyMessage: "Not for agents: git configuration, pushing, merging and GitHub are the board's job.",
+    },
+    // `git log/diff/show --output=<file>` writes any file, .git/config included
+    {
+      toolName: "run_shell_command",
+      commandRegex: "git\\s.*--output",
+      decision: "deny",
+      priority: 999,
+      denyMessage: "git --output is not for agents.",
+    },
+    {
+      toolName: ["write_file", "replace"],
+      argsPattern: '"file_path":"[^"]*\\.(?:claude|gemini)/',
+      decision: "deny",
+      priority: 999,
+      denyMessage: ".claude/ and .gemini/ hold settings the next run would load: not for agents.",
+    },
+    {
+      toolName: ["read_file", "read_many_files", "grep_search", "glob", "list_directory"],
+      argsPattern: `${regexEscape(tokenFile)}|${regexEscape(logDir)}`,
+      decision: "deny",
+      priority: 999,
+      denyMessage: "The board token and run logs are not for agents.",
+    },
+  ];
+  // what the agent may do without asking, as in Claude Code's allowed tools; never in plan mode, which only reads
+  const modes = ["default", "autoEdit"];
+  for (const t of agent.allowed_tools) {
+    const m = /^(\w+)(?:\((.*)\))?$/.exec(t);
+    if (!m) continue;
+    const [, name, rule] = m;
+    if (name === "Bash") {
+      const cmd = (rule ?? "").replace(/:?\*$/, "").trim();
+      if (!rule || !cmd) rules.push({ toolName: "run_shell_command", decision: "allow", priority: 500, modes });
+      else if (cmd.includes("*"))
+        rules.push({
+          toolName: "run_shell_command",
+          commandRegex: cmd.split("*").map(regexEscape).join(".*"),
+          decision: "allow",
+          priority: 500,
+          modes,
+        });
+      else rules.push({ toolName: "run_shell_command", commandPrefix: cmd, decision: "allow", priority: 500, modes });
+    } else if (/^(Edit|Write|MultiEdit|NotebookEdit)$/.test(name))
+      rules.push({ toolName: ["write_file", "replace"], decision: "allow", priority: 500, modes });
+    else if (name === "WebFetch") rules.push({ toolName: "web_fetch", decision: "allow", priority: 500, modes });
+    else if (name === "WebSearch") rules.push({ toolName: "google_web_search", decision: "allow", priority: 500, modes });
+    // Read, Glob, Grep and LS: Gemini CLI allows its read tools already
+  }
+  return rules
+    .map(
+      (r) =>
+        `[[rule]]\n${Object.entries(r)
+          .map(([k, v]) => `${k} = ${toml(v)}`)
+          .join("\n")}\n`,
+    )
+    .join("\n");
+}
+
+/** Gemini CLI's own files a run may use: the person's login, nothing else from their ~/.gemini. */
+const GEMINI_LOGIN_FILES = ["oauth_creds.json", "google_accounts.json", "installation_id"];
+
+/**
+ * A home of its own for one Gemini run (GEMINI_CLI_HOME): settings with the board as the only MCP server and no
+ * hooks, and links to the person's login files, so none of their own setup (MCP servers, extensions, policies, hooks)
+ * reaches the agent. Settings in a system file would be simpler, but Gemini CLI ignores one that root does not own.
+ */
+export function geminiHome(dir: string, url: string, token: string, userHome = process.env.GEMINI_CLI_HOME || homedir()) {
+  const own = join(dir, ".gemini");
+  mkdirSync(own, { recursive: true, mode: 0o700 });
+  const user = join(userHome, ".gemini");
+  let theirs: any = {};
+  try {
+    theirs = JSON.parse(readFileSync(join(user, "settings.json"), "utf8"));
+  } catch {}
+  const settings: Record<string, unknown> = {
+    mcpServers: { board: { httpUrl: url, headers: { Authorization: `Bearer ${token}` }, trust: true } },
+    mcp: { allowed: ["board"] },
+    hooksConfig: { enabled: false },
+  };
+  // how they sign in, and whether they share usage statistics: theirs to decide, so kept
+  const auth = theirs?.security?.auth?.selectedType;
+  if (typeof auth === "string") settings.security = { auth: { selectedType: auth } };
+  const stats = theirs?.privacy?.usageStatisticsEnabled;
+  if (typeof stats === "boolean") settings.privacy = { usageStatisticsEnabled: stats };
+  writeFileSync(join(own, "settings.json"), JSON.stringify(settings, null, 2), { mode: 0o600 });
+  for (const f of GEMINI_LOGIN_FILES)
+    if (existsSync(join(user, f)))
+      try {
+        symlinkSync(join(user, f), join(own, f));
+      } catch {}
+  return dir;
+}
+
+/** `gemini -p`, in its own home (geminiHome) with the run's policy (geminiPolicy). */
+export function geminiCommand(agent: AgentConfig, prompt: string, policyFile: string) {
+  const approval = GEMINI_APPROVAL[agent.permission_mode] ?? "default";
+  const args = [
+    // one argument with =, so a prompt starting with "-" is never read as an option
+    `--prompt=${agent.prompt ? `${agent.prompt}\n\n---\n\n${prompt}` : prompt}`,
+    "--output-format",
+    "stream-json",
+    "--approval-mode",
+    approval,
+    "--policy",
+    policyFile,
+    "--allowed-mcp-server-names",
+    "board",
+  ];
+  if (agent.model) args.push("--model", agent.model);
+  return { bin: "gemini", args, approval };
+}
+
 function launch(agent: AgentConfig, taskId: number, kind: board.Run["kind"], wakeMsg?: board.Message) {
   let workdir: string;
   try {
@@ -589,21 +766,39 @@ function launch(agent: AgentConfig, taskId: number, kind: board.Run["kind"], wak
   const mcpConfig = agent.engine === "claude" ? mcpConfigFor(run.id, token) : null;
 
   const prompt = buildPrompt(kind, agent, taskId, workdir, wakeMsg);
+  // gemini: a home and a policy of its own for this run, removed when it ends
+  const geminiDir = agent.engine === "gemini" ? join(LOG_DIR, `gemini-run-${run.id}`) : null;
+  let geminiPolicyFile = "";
+  if (geminiDir) {
+    geminiHome(geminiDir, `http://127.0.0.1:${port}/mcp`, token);
+    geminiPolicyFile = join(geminiDir, "policy.toml");
+    writeFileSync(geminiPolicyFile, geminiPolicy(agent, resolve(TOKEN_FILE), LOG_DIR), { mode: 0o600 });
+  }
   const cmd =
     agent.engine === "codex"
       ? codexCommand(agent, prompt, workdir, `http://127.0.0.1:${port}/mcp`, codexGitDirs(workdir))
-      : claudeCommand(agent, prompt, session_id, mcpConfig!);
+      : agent.engine === "gemini"
+        ? geminiCommand(agent, prompt, geminiPolicyFile)
+        : claudeCommand(agent, prompt, session_id, mcpConfig!);
 
   // what the run must not change in the repository (guard.ts): checked, and put back, when it ends
   const snap = snapshotRepo(workdir);
   const env = agentEnv(process.env, agent.engine);
   // codex sends this as `Authorization: Bearer …` to the board (bearer_token_env_var): kept out of argv
   if (agent.engine === "codex") env[CODEX_TOKEN_ENV] = token;
+  if (geminiDir) {
+    env.GEMINI_CLI_HOME = geminiDir;
+    // the worktree is the board's, so trusted: without it Gemini CLI would not connect to the board in headless mode
+    env.GEMINI_CLI_TRUST_WORKSPACE = "true";
+  }
   // its own process group, so stopping a run also stops what it started (test servers, shells)
   const proc = spawn(cmd.bin, cmd.args, { cwd: workdir, env, stdio: ["ignore", "pipe", "pipe"], detached: process.platform !== "win32" });
   const out = createWriteStream(log_path, { flags: "a", mode: 0o600 });
-  if ("sandbox" in cmd) {
-    const start = { type: "board.start", engine: "codex", model: agent.model ?? null, sandbox: cmd.sandbox };
+  if ("sandbox" in cmd || "approval" in cmd) {
+    const start =
+      "sandbox" in cmd
+        ? { type: "board.start", engine: "codex", model: agent.model ?? null, sandbox: cmd.sandbox }
+        : { type: "board.start", engine: "gemini", model: agent.model ?? null, approval_mode: cmd.approval };
     out.write(`${JSON.stringify(start)}\n`);
     board.emitLive("run.output", { run_id: run.id, task_id: taskId, ...parseLine(JSON.stringify(start))! });
   }
@@ -615,6 +810,7 @@ function launch(agent: AgentConfig, taskId: number, kind: board.Run["kind"], wak
   let buf = "";
   let cost: number | null = null;
   let summary: string | null = null;
+  let geminiText = "";
   proc.stdout!.on("data", (chunk: Buffer) => {
     out.write(chunk);
     buf += chunk.toString();
@@ -633,6 +829,16 @@ function launch(agent: AgentConfig, taskId: number, kind: board.Run["kind"], wak
         if (j.type === "thread.started" && j.thread_id) board.updateRun(run.id, { session_id: String(j.thread_id) });
         if (j.type === "item.completed" && j.item?.type === "agent_message" && j.item.text) summary = String(j.item.text).slice(0, 2000);
         if (j.type === "turn.failed") summary = `failed: ${String(j.error?.message ?? "").slice(0, 1990)}`;
+        // gemini, like codex, reports tokens and no cost: the summary is its last answer
+        if (agent.engine === "gemini") {
+          if (j.type === "init" && j.session_id) board.updateRun(run.id, { session_id: String(j.session_id) });
+          if (j.type === "tool_use") geminiText = "";
+          if (j.type === "message" && j.role === "assistant" && typeof j.content === "string") geminiText = (geminiText + j.content).slice(-4000);
+          if (j.type === "result") {
+            cost = null;
+            summary = j.status === "success" ? geminiText.trim().slice(0, 2000) : `failed: ${String(j.error?.message ?? "").slice(0, 1990)}`;
+          }
+        }
       } catch {}
       const parsed = parseLine(line);
       if (parsed) board.emitLive("run.output", { run_id: run.id, task_id: taskId, ...parsed });
@@ -668,6 +874,7 @@ function launch(agent: AgentConfig, taskId: number, kind: board.Run["kind"], wak
     signalRun(proc, "SIGKILL");
     revokeRunToken(token);
     if (mcpConfig) rmSync(mcpConfig, { force: true });
+    if (geminiDir) rmSync(geminiDir, { recursive: true, force: true });
     if (snap) {
       try {
         const keep = join(LOG_DIR, `run-${run.id}-tampered`);
@@ -676,7 +883,7 @@ function launch(agent: AgentConfig, taskId: number, kind: board.Run["kind"], wak
           board.addMessage(
             taskId,
             "system",
-            `@human ${agent.name}'s run #${run.id} changed ${changed.map((p) => `\`${p}\``).join(", ")}: git's config and hooks and the worktree's .claude/ are off limits to agents, so the board put them back. What the run wrote is in ${keep}.`,
+            `@human ${agent.name}'s run #${run.id} changed ${changed.map((p) => `\`${p}\``).join(", ")}: git's config and hooks and the worktree's .claude/ and .gemini/ are off limits to agents, so the board put them back. What the run wrote is in ${keep}.`,
           );
       } catch (e) {
         console.error("[runner] checking run", run.id, e);

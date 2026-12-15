@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { after, describe, test } from "node:test";
@@ -11,7 +11,9 @@ for (const k of Object.keys(process.env)) if (k.startsWith("GIT_")) delete proce
 // runner.ts imports db.ts, which opens its database on import.
 const dir = mkdtempSync(join(tmpdir(), "goatboard-test-"));
 process.env.BOARD_DB = join(dir, "board.db");
-const { agentEnv, codexCommand, getSettings, mergesHere, parseLine, setSettings } = await import("./runner.ts");
+const { agentEnv, codexCommand, geminiCommand, geminiHome, geminiPolicy, getSettings, mergesHere, parseLine, setSettings } = await import(
+  "./runner.ts"
+);
 const board = await import("./db.ts");
 const { loadAgents } = await import("./agents.ts");
 after(() => rmSync(dir, { recursive: true, force: true }));
@@ -117,6 +119,8 @@ describe("agentEnv", () => {
     const source = { PATH: "/bin", CODEX_HOME: "/c", OPENAI_API_KEY: "k", AWS_SECRET_ACCESS_KEY: "no" };
     assert.deepEqual(agentEnv(source, "codex"), { PATH: "/bin", CODEX_HOME: "/c", OPENAI_API_KEY: "k" });
     assert.deepEqual(agentEnv(source), { PATH: "/bin" });
+    const gsource = { PATH: "/bin", GEMINI_API_KEY: "g", GOOGLE_CLOUD_PROJECT: "p", OPENAI_API_KEY: "no" };
+    assert.deepEqual(agentEnv(gsource, "gemini"), { PATH: "/bin", GEMINI_API_KEY: "g", GOOGLE_CLOUD_PROJECT: "p" });
   });
 
   test("keeps what agents need and drops other secrets", () => {
@@ -205,6 +209,114 @@ describe("codexCommand", () => {
       dirs,
     );
     assert.ok(!rw.args.includes("/repo/.git"), "never the whole git folder, with its config and hooks");
+  });
+});
+
+describe("parseLine (gemini --output-format stream-json → log lines)", () => {
+  test("start, session, tools, messages and the result", () => {
+    assert.deepEqual(parseLine(line({ type: "board.start", engine: "gemini", model: null, approval_mode: "auto_edit" })), {
+      kind: "init",
+      text: "gemini · model default · approval mode auto_edit",
+    });
+    assert.deepEqual(parseLine(line({ type: "init", timestamp: "t", session_id: "s1", model: "gemini-2.5-pro" })), {
+      kind: "init",
+      text: "session s1 · model gemini-2.5-pro",
+    });
+    assert.equal(parseLine(line({ type: "message", role: "user", content: "the prompt" })), null);
+    assert.deepEqual(parseLine(line({ type: "message", role: "assistant", content: " hi ", delta: true })), { kind: "text", text: "hi" });
+    assert.deepEqual(parseLine(line({ type: "tool_use", tool_name: "run_shell_command", tool_id: "1", parameters: { command: "npm test" } })), {
+      kind: "tool",
+      text: "$ npm test",
+    });
+    assert.deepEqual(parseLine(line({ type: "tool_use", tool_name: "mcp_board_update_task", tool_id: "2", parameters: { id: 3 } })), {
+      kind: "tool",
+      text: 'board.update_task {"id":3}',
+    });
+    assert.equal(parseLine(line({ type: "tool_result", tool_id: "1", status: "success", output: "ok" })), null);
+    assert.deepEqual(parseLine(line({ type: "tool_result", tool_id: "1", status: "error", error: { type: "x", message: "denied by policy" } })), {
+      kind: "error",
+      text: "denied by policy",
+    });
+    assert.deepEqual(parseLine(line({ type: "result", status: "success", stats: { input_tokens: 700, output_tokens: 140, tool_calls: 6 } })), {
+      kind: "result",
+      text: "completed · 700 tokens in, 140 out · 6 tool calls",
+    });
+    assert.equal(parseLine(line({ type: "result", status: "error", error: { message: "quota" }, stats: {} }))?.kind, "error");
+    assert.equal(parseLine(line({ type: "error", severity: "warning", message: "slow" }))?.kind, "stderr");
+  });
+
+  test("claude's and codex's events of the same name still parse as theirs", () => {
+    assert.equal(parseLine(line({ type: "result", subtype: "success", total_cost_usd: 0.1, result: "ok" }))?.kind, "result");
+    assert.equal(parseLine(line({ type: "error", message: "Reconnecting... 1/5" }))?.kind, "stderr");
+    assert.match(parseLine(line({ type: "board.start", engine: "codex", model: null, sandbox: "read-only" }))!.text, /sandbox/);
+  });
+});
+
+describe("gemini runs", () => {
+  const agent = loadAgents(resolve(import.meta.dirname, "..", "agents")).find((a) => a.name === "dev")!;
+
+  test("headless, with the run's policy, only the board's MCP server and the role prompt first", () => {
+    const { bin, args, approval } = geminiCommand({ ...agent, engine: "gemini", model: "gemini-2.5-pro" }, "-TASK", "/p/policy.toml");
+    assert.equal(bin, "gemini");
+    assert.equal(approval, "auto_edit", "acceptEdits maps to auto_edit");
+    const prompt = args.find((a) => a.startsWith("--prompt="))!;
+    assert.ok(prompt.startsWith(`--prompt=${agent.prompt}`) && prompt.endsWith("-TASK"), "one argument: a prompt starting with - is no option");
+    assert.equal(args[args.indexOf("--output-format") + 1], "stream-json");
+    assert.equal(args[args.indexOf("--policy") + 1], "/p/policy.toml");
+    assert.equal(args[args.indexOf("--allowed-mcp-server-names") + 1], "board");
+    assert.equal(args[args.indexOf("--model") + 1], "gemini-2.5-pro");
+    assert.ok(!args.includes("yolo") && !args.includes("--yolo"), "never yolo");
+    assert.equal(geminiCommand({ ...agent, engine: "gemini", permission_mode: "plan" }, "T", "p").approval, "plan");
+    assert.equal(geminiCommand({ ...agent, engine: "gemini", permission_mode: "default" }, "T", "p").approval, "default");
+  });
+
+  test("the policy denies what DENIED_TOOLS does and translates the allowed tools", () => {
+    const p = geminiPolicy(
+      { allowed_tools: ["Read", "Edit", "Bash(npm test*)", "Bash(git *--stat*)", "WebFetch"] },
+      "/srv/b/board.token",
+      "/srv/b/logs",
+    );
+    const rules = p.split("[[rule]]").slice(1);
+    const denies = rules.filter((r) => r.includes('decision = "deny"'));
+    assert.ok(
+      denies.every((r) => r.includes("priority = 999")),
+      "denials win over every allow",
+    );
+    assert.match(p, /commandPrefix = \["git config","git -c","git -C","git push","git merge","gh"\]/);
+    assert.match(p, /commandRegex = "git\\\\s\.\*--output"/);
+    assert.match(p, /\.\(\?:claude\|gemini\)\//, "no writing settings the next run would load");
+    assert.match(p, /argsPattern = "\/srv\/b\/board\\\\\.token\|\/srv\/b\/logs"/);
+    assert.match(p, /toolName = \["write_file","replace"\]\ndecision = "allow"/);
+    assert.match(p, /commandPrefix = "npm test"\ndecision = "allow"/);
+    assert.match(p, /commandRegex = "git \.\*--stat"/);
+    assert.match(p, /toolName = "web_fetch"\ndecision = "allow"/);
+    assert.ok(
+      rules.filter((r) => r.includes('decision = "allow"') && !r.includes("mcpName")).every((r) => r.includes('modes = ["default","autoEdit"]')),
+      "plan mode stays read only",
+    );
+    assert.doesNotMatch(geminiPolicy({ allowed_tools: ["Read"] }, "/t", "/l"), /run_shell_command"\ndecision = "allow"/);
+  });
+
+  test("a home of its own: the board as only MCP server, no hooks, and only the person's login carried over", () => {
+    const user = join(dir, "user");
+    mkdirSync(join(user, ".gemini"), { recursive: true });
+    writeFileSync(
+      join(user, ".gemini", "settings.json"),
+      JSON.stringify({ security: { auth: { selectedType: "oauth-personal" } }, mcpServers: { mine: { command: "x" } }, hooks: { BeforeTool: [] } }),
+    );
+    writeFileSync(join(user, ".gemini", "oauth_creds.json"), "{}");
+    writeFileSync(join(user, ".gemini", "GEMINI.md"), "my own instructions");
+    const home = geminiHome(join(dir, "gemini-run-1"), "http://127.0.0.1:7777/mcp", "tok", user);
+    const file = join(home, ".gemini", "settings.json");
+    const s = JSON.parse(readFileSync(file, "utf8"));
+    assert.deepEqual(Object.keys(s.mcpServers), ["board"]);
+    assert.equal(s.mcpServers.board.headers.Authorization, "Bearer tok");
+    assert.deepEqual(s.mcp.allowed, ["board"]);
+    assert.equal(s.hooksConfig.enabled, false);
+    assert.equal(s.security.auth.selectedType, "oauth-personal");
+    assert.equal(statSync(file).mode & 0o777, 0o600, "the run token is in it");
+    assert.ok(existsSync(join(home, ".gemini", "oauth_creds.json")));
+    assert.ok(!existsSync(join(home, ".gemini", "GEMINI.md")), "nothing else of theirs");
   });
 });
 

@@ -2479,7 +2479,7 @@ function AgentEditor({ name, onClose, onSaved, guard }: { name: string | null; o
             <div className="field-row">
               <span className="label">{L.engine}</span>
               <div className="seg">
-                {(["claude", "codex"] as const).map((en) => (
+                {(["claude", "codex", "gemini"] as const).map((en) => (
                   <button
                     type="button"
                     key={en}
@@ -2488,7 +2488,7 @@ function AgentEditor({ name, onClose, onSaved, guard }: { name: string | null; o
                     // model names differ between engines, so switching resets it to that engine's default
                     onClick={() => f.engine !== en && set({ engine: en, model: en === "claude" ? "sonnet" : undefined })}
                   >
-                    {en === "claude" ? "Claude Code" : "Codex"}
+                    {{ claude: "Claude Code", codex: "Codex", gemini: "Gemini CLI" }[en]}
                   </button>
                 ))}
               </div>
@@ -2498,10 +2498,10 @@ function AgentEditor({ name, onClose, onSaved, guard }: { name: string | null; o
           <div className="field-grid">
             <div className="field-row">
               <span className="label">{L.model}</span>
-              {f.engine === "codex" ? (
+              {f.engine !== "claude" ? (
                 <input
                   className="mono plain-input model-input"
-                  placeholder={L.codexModelPlaceholder}
+                  placeholder={f.engine === "gemini" ? L.geminiModelPlaceholder : L.codexModelPlaceholder}
                   value={f.model ?? ""}
                   onChange={(e) => set({ model: e.target.value.trim() || undefined })}
                 />
@@ -2621,6 +2621,7 @@ function AgentEditor({ name, onClose, onSaved, guard }: { name: string | null; o
                     </button>
                   ))}
                 </div>
+                {f.engine === "gemini" && <span className="hint">{L.geminiToolsHint}</span>}
               </div>
             </>
           )}
@@ -2649,7 +2650,7 @@ function AgentEditor({ name, onClose, onSaved, guard }: { name: string | null; o
                 <input type="number" min={1} max={10} value={f.max_attempts} onChange={(e) => set({ max_attempts: Number(e.target.value) })} />
               </label>
             </div>
-            {f.engine === "codex" && <span className="hint">{L.codexNoBudget}</span>}
+            {f.engine !== "claude" && <span className="hint">{f.engine === "gemini" ? L.geminiNoBudget : L.codexNoBudget}</span>}
           </div>
 
           <button type="button" className={`disclosure ${advanced ? "open" : ""}`} onClick={() => setAdvanced(!advanced)}>

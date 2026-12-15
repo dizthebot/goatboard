@@ -62,7 +62,7 @@ A Claude Code run is `claude -p` with:
   however it got there, the board puts them back, keeps what the run wrote in `logs/run-<id>-tampered/` and tells you
   in the task. A planted `core.sshCommand` or hook would otherwise run the next time the board, or you, use git.
 - **A trimmed environment.** Agents get `PATH`, `HOME`, locale, proxy and `ANTHROPIC_*` variables (Codex runs also
-  `CODEX_*` and `OPENAI_*`), not every secret the server was started with. Add more with `BOARD_AGENT_ENV`.
+  `CODEX_*` and `OPENAI_*`, Gemini CLI runs `GEMINI_*` and `GOOGLE_*`), not every secret the server was started with. Add more with `BOARD_AGENT_ENV`.
 - **No other MCP servers, and none of your own setup.** Runs get only the board's MCP server (`--strict-mcp-config`).
   They skip your user settings (`--setting-sources project,local`), so plugins and hooks you enabled for yourself are
   not loaded, and they have no skills or slash commands (`--disable-slash-commands`). The settings of the repository
@@ -87,6 +87,11 @@ objects and the `board/` branches, never the repository's config or hooks. Its s
 not reads, so a Codex agent can read `board.token` and the run logs; set `BOARD_TOKEN` and delete the file if that
 matters to you. Codex runs report no cost, so the daily budget does not limit them: their timeout and the number of
 runs at once do. See [Codex agents](/guides/codex).
+
+A Gemini CLI run is `gemini -p` in a home folder of its own, with the board's MCP server as the only one, no hooks,
+none of your `~/.gemini` setup but your login, and a policy file that denies what Claude Code agents are denied and
+allows only the agent's `allowed_tools`. It never runs in `yolo` mode, and anything it would ask about is denied.
+Gemini CLI runs report no cost either. See [Gemini CLI agents](/guides/gemini).
 
 Agent files are read from `agents/`. Two files with the same `name` are both skipped: a name is who an agent is for
 claims, mentions and the security gate's keys, so it may not be ambiguous.

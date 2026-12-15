@@ -43,8 +43,8 @@ export const PERMISSION_MODES = ["default", "acceptEdits", "plan"] as const;
  */
 export const TOOL_PATTERN = /^[A-Za-z_][\w-]*(\([^\r\n,]+\))?$/;
 
-/** The CLIs an agent can run on: Claude Code (`claude -p`) or OpenAI Codex (`codex exec`). */
-export const ENGINES = ["claude", "codex"] as const;
+/** The CLIs an agent can run on: Claude Code (`claude -p`), OpenAI Codex (`codex exec`) or Gemini CLI (`gemini -p`). */
+export const ENGINES = ["claude", "codex", "gemini"] as const;
 export type Engine = (typeof ENGINES)[number];
 /** What an agent takes on its own: any task, or only tasks made from security findings. */
 export const SCOPES = ["all", "findings"] as const;
@@ -200,8 +200,8 @@ export function validateAgent(input: Partial<AgentInput>): AgentInput {
     permission_mode,
     allowed_tools: [...new Set(tools)],
     timeout_min: int("timeout_min", input.timeout_min, 1, 240, 30),
-    // codex has no spend limit per run, so one would only mislead
-    max_budget_usd: engine === "codex" ? undefined : max_budget_usd,
+    // codex and gemini have no spend limit per run, so one would only mislead
+    max_budget_usd: engine === "claude" ? max_budget_usd : undefined,
     max_attempts: int("max_attempts", input.max_attempts, 1, 10, 3),
     enabled: input.enabled !== false,
     prompt,

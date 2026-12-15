@@ -6,8 +6,8 @@ import { dirname, join, relative } from "node:path";
  * What a run must not change in the repository it works in, whatever its tools let through: git's config (a planted
  * `core.sshCommand`, `credential.helper` or filter driver would run the next time the board itself calls git, with
  * the person's credentials), its hooks (they run on the person's next commit), the worktree's own config, and the
- * worktree's `.claude/` folder (settings and hooks the next run there would load). Agents are denied the obvious ways
- * in (`git config`, `git -c`, editing `.claude/`), but some commands write files as a side effect (`git log
+ * worktree's `.claude/` and `.gemini/` folders (settings and hooks the next run there would load). Agents are denied the obvious ways
+ * in (`git config`, `git -c`, editing `.claude/` or `.gemini/`), but some commands write files as a side effect (`git log
  * --output=…`), and a Codex sandbox can write the git folder its commits go to.
  *
  * So the runner takes a snapshot of these files before each run and compares after it: anything changed is put back,
@@ -74,7 +74,7 @@ export function snapshotRepo(workdir: string): RepoSnapshot | null {
   } catch {
     return null;
   }
-  const dirs = [join(common, "hooks"), join(workdir, ".claude")];
+  const dirs = [join(common, "hooks"), join(workdir, ".claude"), join(workdir, ".gemini")];
   const paths = new Set([join(common, "config"), join(gitDir, "config.worktree"), ...dirs.flatMap((d) => listFiles(d))]);
   return { files: new Map([...paths].map((p) => [p, read(p)])), dirs };
 }

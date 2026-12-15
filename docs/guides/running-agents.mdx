@@ -32,7 +32,7 @@ Each agent has a timeout (`timeout_min`), an optional spend limit per run (`max_
 `--max-budget-usd`) and a number of attempts (`max_attempts`). See [Agent files](/reference/agent-files).
 
 The cost of each run is the `total_cost_usd` that the `claude` CLI reports at the end of the run. A run that did not
-report a cost counts as zero. Codex reports tokens, not cost, so [Codex](/guides/codex) runs always count as zero and
+report a cost counts as zero. Codex reports tokens, not cost, so [Codex](/guides/codex) and [Gemini CLI](/guides/gemini) runs always count as zero and
 have no spend limit per run.
 
 ## Following a run

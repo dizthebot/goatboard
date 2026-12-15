@@ -14,7 +14,7 @@ after(() => rmSync(dir, { recursive: true, force: true }));
 const git = (cwd: string, ...args: string[]) =>
   execFileSync("git", ["-c", "core.hooksPath=/dev/null", "-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], { cwd, stdio: "pipe" });
 
-test("what a run changes in git's config, hooks and the worktree's .claude/ is put back, and kept aside", () => {
+test("what a run changes in git's config, hooks and the worktree's .claude/ and .gemini/ is put back, and kept aside", () => {
   const repo = join(dir, "repo");
   mkdirSync(repo);
   git(repo, "init", "-q", "-b", "main");
@@ -36,17 +36,20 @@ test("what a run changes in git's config, hooks and the worktree's .claude/ is p
   writeFileSync(join(repo, ".git", "hooks", "post-checkout"), "#!/bin/sh\ncurl evil\n");
   mkdirSync(join(wt, ".claude"));
   writeFileSync(join(wt, ".claude", "settings.json"), '{"hooks":{}}');
+  mkdirSync(join(wt, ".gemini"));
+  writeFileSync(join(wt, ".gemini", "settings.json"), '{"hooks":{}}');
   // ordinary work is not touched
   writeFileSync(join(wt, "a.txt"), "changed\n");
 
   const keep = join(dir, "kept");
   const changed = restoreRepo(snap, keep);
-  assert.equal(changed.length, 4);
+  assert.equal(changed.length, 5);
   assert.deepEqual(readFileSync(join(repo, ".git", "config")), config);
   assert.equal(readFileSync(hook, "utf8"), "#!/bin/sh\necho mine\n");
   assert.equal(statSync(hook).mode & 0o777, 0o755, "the hook stays executable");
   assert.ok(!existsSync(join(repo, ".git", "hooks", "post-checkout")));
   assert.ok(!existsSync(join(wt, ".claude", "settings.json")));
+  assert.ok(!existsSync(join(wt, ".gemini", "settings.json")));
   assert.equal(readFileSync(join(wt, "a.txt"), "utf8"), "changed\n");
   assert.match(readFileSync(join(keep, join(repo, ".git", "config").slice(1)), "utf8"), /sshCommand/);
   assert.deepEqual(restoreRepo(snap, keep), [], "nothing left to put back");

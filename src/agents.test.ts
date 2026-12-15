@@ -30,13 +30,23 @@ describe("engines", () => {
     assert.equal(c.sandbox, "read-only");
     assert.equal(validateAgent({ name: "x1", sandbox: "read-only" }).sandbox, undefined, "sandbox only applies to codex");
     assert.equal(validateAgent({ name: "x1", engine: "codex", max_budget_usd: 2 }).max_budget_usd, undefined, "codex has no spend limit");
-    assert.throws(() => validateAgent({ name: "x1", engine: "gemini" as "codex" }), /engine/);
+    const g = validateAgent({ name: "x1", engine: "gemini", sandbox: "read-only", max_budget_usd: 2, permission_mode: "acceptEdits" });
+    assert.equal(g.engine, "gemini");
+    assert.equal(g.sandbox, undefined, "sandbox only applies to codex");
+    assert.equal(g.max_budget_usd, undefined, "gemini has no spend limit");
+    assert.throws(() => validateAgent({ name: "x1", engine: "opencode" as "codex" }), /engine/);
     assert.throws(() => validateAgent({ name: "x1", engine: "codex", sandbox: "danger-full-access" as "read-only" }), /sandbox/);
   });
 
   test("engine and sandbox survive a save and reload", () => {
     const d = mkdtempSync(join(tmpdir(), "agents-"));
     try {
+      saveAgent(d, { name: "gm", engine: "gemini", model: "gemini-2.5-pro" });
+      assert.deepEqual(
+        loadAgents(d).map((x) => [x.engine, x.model]),
+        [["gemini", "gemini-2.5-pro"]],
+      );
+      rmSync(join(d, "gm.md"));
       saveAgent(d, { name: "cx", engine: "codex", sandbox: "workspace-write", model: "gpt-x" });
       const [a] = loadAgents(d);
       assert.equal(a.engine, "codex");
@@ -51,7 +61,7 @@ describe("engines", () => {
       assert.match(serializeAgent(validateAgent({ name: "sc", can_import_findings: true })), /\ncan_import_findings: true\n/);
       assert.doesNotMatch(serializeAgent(validateAgent({ name: "sc" })), /can_import_findings/);
       writeFileSync(join(d, "bad.md"), "---\nname: bad\nengine: codex\nsandbox: danger-full-access\n---\n");
-      writeFileSync(join(d, "odd.md"), "---\nname: odd\nengine: gemini\n---\n");
+      writeFileSync(join(d, "odd.md"), "---\nname: odd\nengine: opencode\n---\n");
       assert.deepEqual(
         loadAgents(d).map((x) => x.name),
         ["cx"],

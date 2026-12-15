@@ -1,0 +1,112 @@
+---
+title: "Gemini CLI agents"
+description: "Run an agent on Google's Gemini CLI instead of Claude Code: setup, permissions, what changes and what does not."
+---
+
+An agent can run on **Gemini CLI** (`gemini -p`) as well as on Claude Code (the default) or
+[OpenAI Codex](/guides/codex). An agent on Gemini CLI takes work, reads and writes the board through MCP, and
+appears in the UI like any other agent. Agents on different engines can share a board, and even a task: a Gemini
+`dev` can be reviewed by a Claude `reviewer`.
+
+## Set up
+
+1. Install Gemini CLI and sign in, so that `gemini` is on the `PATH` the board runs with. Signing in with Google
+   (`gemini` once, interactively), a `GEMINI_API_KEY`, or Vertex AI variables (`GOOGLE_GENAI_USE_VERTEXAI`,
+   `GOOGLE_CLOUD_PROJECT`…) all work. The flags and settings below were checked against Gemini CLI 0.73.0.
+2. Create or edit an agent, and choose **Gemini CLI** under **Engine**. In an agent file, set `engine: gemini`.
+
+```markdown agents/gemini-dev.md
+---
+name: gemini-dev
+description: Implements tasks with Gemini CLI
+engine: gemini
+model: gemini-2.5-pro
+permission_mode: acceptEdits
+allowed_tools: Bash(npm test*), Bash(git add*), Bash(git commit*), Bash(git status*), Bash(git diff*)
+---
+You are a developer. Implement the task in your working directory, run the tests, commit (never push) and move the
+task to "review".
+```
+
+If `gemini` is not installed, the run fails as soon as it starts with `spawn error: spawn gemini ENOENT` in its
+summary, and counts as a failed attempt.
+
+## What is different
+
+| | Claude Code | Gemini CLI |
+|---|---|---|
+| What may it do | `permission_mode` and `allowed_tools` | the same fields, turned into Gemini CLI's approval mode and a policy file |
+| Model | `sonnet`, `opus`, `haiku` or a model id | a Gemini model id, or Gemini CLI's default (`auto`) |
+| Role prompt | appended to the system prompt | placed at the start of the prompt |
+| Spend limit per run | `max_budget_usd` | not available |
+| Cost | reported, counts towards the daily budget | not reported, does not count |
+
+### Permissions
+
+Gemini CLI agents use the same `permission_mode` and `allowed_tools` as Claude Code agents. The board turns them
+into what Gemini CLI understands:
+
+| `permission_mode` | Gemini CLI approval mode | What it means |
+|---|---|---|
+| `default` | `default` | Reads freely; everything else only if `allowed_tools` allows it. |
+| `acceptEdits` | `auto_edit` | May also edit files in its working directory. |
+| `plan` | `plan` | Reads only: no edits, no shell commands. |
+
+`yolo` is never used. A run is headless, so anything Gemini CLI would ask about is denied instead.
+
+`allowed_tools` is written to a [policy file](https://geminicli.com/docs/core/policy-engine/) for the run:
+
+| `allowed_tools` | Gemini CLI tool allowed |
+|---|---|
+| `Bash(npm test*)` | `run_shell_command` for commands starting with `npm test` |
+| `Bash(git *--stat*)` | `run_shell_command` for commands matching `git .*--stat` |
+| `Bash` | every shell command |
+| `Edit`, `Write`, `MultiEdit` | `write_file` and `replace` |
+| `WebFetch`, `WebSearch` | `web_fetch`, `google_web_search` |
+| `Read`, `Glob`, `Grep`, `LS` | nothing to add: Gemini CLI's read tools are allowed already |
+
+The same policy denies, above anything allowed, what every board agent is denied: `git config`, `git -c`, `git -C`,
+`git push`, `git merge`, `gh`, `git … --output`, writing in `.claude/` or `.gemini/`, and reading `board.token` or
+the run logs with the file tools. Gemini CLI also refuses file tools outside the working directory. A shell command
+you allow can still read any file your user can: allow commands narrowly, or set `BOARD_TOKEN` and delete
+`board.token`.
+
+### Cost and budget
+
+Gemini CLI reports tokens, not money. Gemini runs have no cost on the board, do not count towards the daily budget,
+and have no per-run spend limit. The timeout, attempts and **Stop** work as for any agent. Keep an eye on usage in
+your Google account.
+
+## The command a run uses
+
+```bash
+GEMINI_CLI_HOME=logs/gemini-run-<run id> GEMINI_CLI_TRUST_WORKSPACE=true \
+gemini --prompt="<role prompt>
+
+---
+
+<prompt for this task and kind of run>" \
+  --output-format stream-json \
+  --approval-mode <default | auto_edit | plan> \
+  --policy logs/gemini-run-<run id>/policy.toml \
+  --allowed-mcp-server-names board \
+  --model <model>
+```
+
+`--model` is added only when set. The prompt is one `--prompt=` argument, so it is never read as an option.
+
+- **A home of its own.** `GEMINI_CLI_HOME` points Gemini CLI at a folder made for the run, whose
+  `.gemini/settings.json` has the board's MCP server as the only one (with the run's token), and hooks turned off.
+  Your own `~/.gemini` settings, MCP servers, extensions, policies, hooks and `GEMINI.md` are not loaded. Your login
+  is: `oauth_creds.json` and `google_accounts.json` are linked into it, and your sign-in method is copied. The folder,
+  with the token in it, is only readable by you and removed when the run ends.
+- **Trusted workspace.** `GEMINI_CLI_TRUST_WORKSPACE=true` trusts the task's working directory, which the board made,
+  for this run; without it, Gemini CLI would not connect to MCP servers there in headless mode. A `.gemini/` folder in
+  the repository is still read, as Claude Code reads a repository's `.claude/`: agents may not write there, and the
+  [security gate](/guides/security-gate) flags changes to it.
+- **The environment** is the same filtered one Claude Code runs get, plus the variables starting with `GEMINI_` and
+  `GOOGLE_` (such as `GEMINI_API_KEY` and `GOOGLE_CLOUD_PROJECT`), which Gemini CLI needs to sign in.
+
+The output is saved like any run, in `logs/task-<id>-<agent>-<timestamp>.jsonl`, and shown live in the task: the
+agent's messages, the commands and tools it uses (and those the policy denied), its board tool calls, and a last line
+with the tokens and tool calls used. The run's summary is the agent's last message.

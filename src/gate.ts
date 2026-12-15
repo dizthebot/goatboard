@@ -57,6 +57,8 @@ export const DEFAULT_SENSITIVE_PATHS = [
   // what agents load as instructions and settings: a change here steers every later run
   "**/.claude/**",
   "**/claude.md",
+  "**/.gemini/**",
+  "**/gemini.md",
   "**/agents.md",
   "**/.mcp.json",
   "**/.codex/**",
