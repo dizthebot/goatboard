@@ -18,9 +18,9 @@
 </p>
 
 <p align="center">
-  <a href="docs/quickstart.mdx">Quickstart</a> ·
-  <a href="docs/index.mdx">Documentation</a> ·
-  <a href="docs/guides/custom-agents.mdx">Custom agents</a> ·
+  <a href="https://goatboard.mintlify.site/quickstart">Quickstart</a> ·
+  <a href="https://goatboard.mintlify.site">Documentation</a> ·
+  <a href="https://goatboard.mintlify.site/guides/custom-agents">Custom agents</a> ·
   <a href="#for-security-work">For security work</a> ·
   <a href="CONTRIBUTING.md">Contributing</a>
 </p>
@@ -61,12 +61,12 @@ or pentest backlog:
 
 | | |
 |---|---|
-| **Import any scanner** | SARIF (Semgrep, CodeQL, Trivy, Checkov, Grype, gitleaks…), OCSF (Prowler), trufflehog and Nuclei. Each finding becomes a task with its severity, rule, CWE and location, and instructions for code, dependencies, secrets, cloud or web. [Security findings →](docs/guides/security-findings.mdx) |
+| **Import any scanner** | SARIF (Semgrep, CodeQL, Trivy, Checkov, Grype, gitleaks…), OCSF (Prowler), trufflehog and Nuclei. Each finding becomes a task with its severity, rule, CWE and location, and instructions for code, dependencies, secrets, cloud or web. [Security findings →](https://goatboard.mintlify.site/guides/security-findings) |
 | **Never trust the report** | Scanner text is treated as untrusted data: secrets are never stored (only an HMAC to recognize them), snippets and HTTP traffic are dropped, and every text is cleaned of credentials, control characters and `@mentions`. |
-| **A security team of agents** | Templates for a triager, an AppSec fixer, a cloud security fixer, a security reviewer, a threat modeler and a reporting agent, each limited to findings if you want. [A security team →](docs/guides/security-findings.mdx#a-security-team) |
+| **A security team of agents** | Templates for a triager, an AppSec fixer, a cloud security fixer, a security reviewer, a threat modeler and a reporting agent, each limited to findings if you want. [A security team →](https://goatboard.mintlify.site/guides/security-findings#a-security-team) |
 | **Verified fixes** | Reimport the next scan: what came back reopens, and what is gone is marked *verified by a rescan*. |
-| **Two keys for sensitive changes** | With the security gate on, a branch that touches auth, secrets, CI, containers, infrastructure or dependencies needs a review and a security review, by two different reviewers. [Security gate →](docs/guides/security-gate.mdx) |
-| **Evidence** | Open findings by severity, overdue ones against an SLA, the mean time to fix, and an audit log of every board event and every tool call agents made, as JSON lines for your SIEM. [Audit log and metrics →](docs/guides/audit-and-metrics.mdx) |
+| **Two keys for sensitive changes** | With the security gate on, a branch that touches auth, secrets, CI, containers, infrastructure or dependencies needs a review and a security review, by two different reviewers. [Security gate →](https://goatboard.mintlify.site/guides/security-gate) |
+| **Evidence** | Open findings by severity, overdue ones against an SLA, the mean time to fix, and an audit log of every board event and every tool call agents made, as JSON lines for your SIEM. [Audit log and metrics →](https://goatboard.mintlify.site/guides/audit-and-metrics) |
 
 ```bash
 semgrep scan --config auto --sarif -o semgrep.sarif && board import semgrep.sarif --workdir ~/code/shop
@@ -90,7 +90,7 @@ flowchart LR
 The runner checks the board whenever something changes. For each enabled agent it first answers any mention, then
 claims the next ready task for it. Claims are atomic, so two agents never work on the same task. Each run is one
 `claude -p` process (or `codex exec` for an agent on OpenAI Codex), started in the task's worktree with the agent's own prompt, model, permissions, tools and limits,
-and connected back to the board through MCP. [Read more →](docs/concepts/how-it-works.mdx)
+and connected back to the board through MCP. [Read more →](https://goatboard.mintlify.site/concepts/how-it-works)
 
 ## Quickstart
 
@@ -128,7 +128,7 @@ depends on are *Done*.
 Agents are Markdown files in [`agents/`](agents), with settings in the frontmatter and the role prompt in the body.
 Create them from the UI with the **+** next to *Agents*, starting blank or from a tester, docs writer or
 security reviewer template, and edit or delete them later from the **⋯** next to each agent's name. Each agent runs on **Claude Code** or **OpenAI Codex**, so both can work on the same board.
-[Custom agents →](docs/guides/custom-agents.mdx) · [Codex agents →](docs/guides/codex.mdx)
+[Custom agents →](https://goatboard.mintlify.site/guides/custom-agents) · [Codex agents →](https://goatboard.mintlify.site/guides/codex)
 
 ## Use it from anywhere
 
@@ -145,7 +145,7 @@ npm run board -- comment 3 "@dev use the rate limiter"
 npm run board -- mv 3 done -m "ok"
 ```
 
-[CLI reference →](docs/guides/cli.mdx)
+[CLI reference →](https://goatboard.mintlify.site/guides/cli)
 
 </td>
 <td width="50%" valign="top">
@@ -159,13 +159,13 @@ claude mcp add --transport http board \
 ```
 
 Then ask it to plan, create or review tasks, or to work on one next to the other agents.
-[MCP tools →](docs/reference/mcp-tools.mdx)
+[MCP tools →](https://goatboard.mintlify.site/reference/mcp-tools)
 
 </td>
 </tr>
 </table>
 
-There is also a [REST API](docs/reference/rest-api.mdx) and a [live event stream](docs/reference/events.mdx).
+There is also a [REST API](https://goatboard.mintlify.site/reference/rest-api) and a [live event stream](https://goatboard.mintlify.site/reference/events).
 
 ## Safety
 
@@ -178,18 +178,19 @@ There is also a [REST API](docs/reference/rest-api.mdx) and a [live event stream
   own branch, never forced, and never one that changes your GitHub workflows. Merges need a reviewer that did not write
   the code, the reviewed commit, passing checks and, unless you choose otherwise, your approval.
 
-[Security →](docs/security.mdx)
+[Security →](https://goatboard.mintlify.site/security)
 
 ## Documentation
 
 | | |
 |---|---|
-| **Get started** | [Introduction](docs/index.mdx) · [Quickstart](docs/quickstart.mdx) |
-| **Concepts** | [How it works](docs/concepts/how-it-works.mdx) · [Tasks](docs/concepts/tasks.mdx) · [Agents](docs/concepts/agents.mdx) · [Mentions](docs/concepts/mentions.mdx) · [Working directories](docs/concepts/working-directories.mdx) |
-| **Guides** | [Using the board](docs/guides/the-board.mdx) · [Custom agents](docs/guides/custom-agents.mdx) · [Running agents](docs/guides/running-agents.mdx) · [Pull requests](docs/guides/pull-requests.mdx) · [Security findings](docs/guides/security-findings.mdx) · [Security gate](docs/guides/security-gate.mdx) · [Audit log and metrics](docs/guides/audit-and-metrics.mdx) · [CLI](docs/guides/cli.mdx) · [Codex agents](docs/guides/codex.mdx) · [Claude Code](docs/guides/claude-code.mdx) |
-| **Reference** | [Agent files](docs/reference/agent-files.mdx) · [REST API](docs/reference/rest-api.mdx) · [MCP tools](docs/reference/mcp-tools.mdx) · [Events](docs/reference/events.mdx) · [Configuration](docs/reference/configuration.mdx) |
+| **Get started** | [Introduction](https://goatboard.mintlify.site) · [Quickstart](https://goatboard.mintlify.site/quickstart) |
+| **Concepts** | [How it works](https://goatboard.mintlify.site/concepts/how-it-works) · [Tasks](https://goatboard.mintlify.site/concepts/tasks) · [Agents](https://goatboard.mintlify.site/concepts/agents) · [Mentions](https://goatboard.mintlify.site/concepts/mentions) · [Working directories](https://goatboard.mintlify.site/concepts/working-directories) |
+| **Guides** | [Using the board](https://goatboard.mintlify.site/guides/the-board) · [Custom agents](https://goatboard.mintlify.site/guides/custom-agents) · [Running agents](https://goatboard.mintlify.site/guides/running-agents) · [Pull requests](https://goatboard.mintlify.site/guides/pull-requests) · [Security findings](https://goatboard.mintlify.site/guides/security-findings) · [Security gate](https://goatboard.mintlify.site/guides/security-gate) · [Audit log and metrics](https://goatboard.mintlify.site/guides/audit-and-metrics) · [CLI](https://goatboard.mintlify.site/guides/cli) · [Codex agents](https://goatboard.mintlify.site/guides/codex) · [Claude Code](https://goatboard.mintlify.site/guides/claude-code) |
+| **Reference** | [Agent files](https://goatboard.mintlify.site/reference/agent-files) · [REST API](https://goatboard.mintlify.site/reference/rest-api) · [MCP tools](https://goatboard.mintlify.site/reference/mcp-tools) · [Events](https://goatboard.mintlify.site/reference/events) · [Configuration](https://goatboard.mintlify.site/reference/configuration) |
 
-The docs are built with [Mintlify](https://mintlify.com). Preview them locally with `cd docs && npx mint dev`.
+The docs live in [`docs/`](docs) and are published at [goatboard.mintlify.site](https://goatboard.mintlify.site) by
+[Mintlify](https://mintlify.com) on every merge to `main`. Preview them locally with `cd docs && npx mint dev`.
 
 ## Development
 
