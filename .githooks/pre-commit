@@ -56,6 +56,13 @@ done
 
 cd "$SNAPSHOT" || exit 1
 
+# Git hands the hook variables that point at this repository: GIT_INDEX_FILE
+# always, GIT_DIR too when committing from a linked worktree. The checks must
+# run as they do from a shell, or the tests' own temporary repositories would
+# resolve to this one (and git commands there would use its index).
+# shellcheck disable=SC2046
+unset $(git rev-parse --local-env-vars)
+
 echo "Running pre-commit checks..."
 echo ""
 
