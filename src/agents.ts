@@ -17,6 +17,8 @@ export interface AgentConfig {
   can_merge: boolean;
   /** "findings": takes only security findings on its own, and other agents leave those to it (see runner.findingsScope) */
   scope: Scope;
+  /** may hand the board a scanner's report about the task it is working on (board.import_findings) */
+  can_import_findings: boolean;
   /** which coding agent CLI runs it */
   engine: Engine;
   model?: string;
@@ -78,6 +80,7 @@ function parse(file: string): AgentConfig {
     unassigned: bool(fm.unassigned, false),
     can_merge: bool(fm.can_merge, false),
     scope: fm.scope === "findings" ? "findings" : "all",
+    can_import_findings: bool(fm.can_import_findings, false),
     // raw values: validateAgent rejects anything that is not a known engine or sandbox
     engine: (fm.engine || "claude") as Engine,
     model: fm.model || undefined,
@@ -183,6 +186,7 @@ export function validateAgent(input: Partial<AgentInput>): AgentInput {
     unassigned: !!input.unassigned,
     can_merge: input.can_merge === true,
     scope: input.scope === "findings" ? "findings" : "all",
+    can_import_findings: input.can_import_findings === true,
     engine: engine as Engine,
     model: model || undefined,
     sandbox: engine === "codex" && sandbox ? (sandbox as Sandbox) : undefined,
@@ -207,6 +211,7 @@ export function serializeAgent(a: AgentInput): string {
     `unassigned: ${a.unassigned}`,
     a.can_merge && "can_merge: true",
     a.scope === "findings" && "scope: findings",
+    a.can_import_findings && "can_import_findings: true",
     a.engine !== "claude" && `engine: ${a.engine}`,
     a.model && `model: ${a.model}`,
     a.sandbox && `sandbox: ${a.sandbox}`,
@@ -267,6 +272,7 @@ export function agentSummaries(agents: AgentConfig[], state: AgentState[]) {
     takes_unassigned: a.unassigned,
     can_merge: a.can_merge,
     only_security_findings: a.scope === "findings",
+    can_import_findings: a.can_import_findings,
     enabled: a.enabled,
     status: live.get(a.name)?.status ?? "idle",
     current_task: live.get(a.name)?.current_task ?? null,

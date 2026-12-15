@@ -65,6 +65,10 @@ makes the general agents doing the same step leave those tasks to it: the planne
 triager, the reviewer leaves their reviews to a security reviewer. Tasks assigned to it by name it does anyway. See
 [A security team](/guides/security-findings#a-security-team).
 
+**Can import findings** (`can_import_findings`) lets it hand the board a scanner's report about the task it has
+claimed. Its findings wait in *Backlog* and its scans never verify a fix. See
+[Imports by agents](/guides/security-findings#imports-by-agents).
+
 #### Engine
 
 **Claude Code** (`claude -p`) or **Codex** (`codex exec`). Switching resets the model, because model names differ.

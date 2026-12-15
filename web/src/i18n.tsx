@@ -260,6 +260,9 @@ const es = {
   mergeNowTip: "Mergea la PR de esta tarea cuando pase la CI",
   canMerge: "Puede pedir merges",
   canMergeHint: "Al aprobar una revisión, pide al tablero que mergee la PR (según el modo de Ajustes → GitHub)",
+  canImportFindings: "Puede importar hallazgos",
+  canImportFindingsHint:
+    "Puede subir el informe de un escáner sobre la tarea que tiene: los hallazgos esperan en Backlog y su escaneo no verifica arreglos",
   prModeTitle: "Al pasar una tarea a Revisión, el tablero sube su rama board/task-N y abre una pull request con tus credenciales de gh",
   pullRequest: "Pull request",
   newAgent: "Nuevo agente",
@@ -584,6 +587,9 @@ const en: Dict = {
   mergeNowTip: "Merge this task's pull request once its checks pass",
   canMerge: "Can ask for merges",
   canMergeHint: "When it approves a review, it asks the board to merge the pull request (as set in Settings → GitHub)",
+  canImportFindings: "Can import findings",
+  canImportFindingsHint:
+    "It can hand the board a scanner's report about the task it holds: findings wait in Backlog and its scan never verifies a fix",
   prModeTitle: "When a task reaches Review, the board pushes its board/task-N branch and opens a pull request with your gh credentials",
   pullRequest: "Pull request",
   newAgent: "New agent",

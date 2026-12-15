@@ -2538,6 +2538,10 @@ function AgentEditor({ name, onClose, onSaved, guard }: { name: string | null; o
             <input type="checkbox" checked={f.scope === "findings"} onChange={(e) => set({ scope: e.target.checked ? "findings" : "all" })} />
             {L.onlyFindings}
           </label>
+          <label className="check" title={L.canImportFindingsHint}>
+            <input type="checkbox" checked={!!f.can_import_findings} onChange={(e) => set({ can_import_findings: e.target.checked })} />
+            {L.canImportFindings}
+          </label>
 
           <div className="field">
             <span className="label">{L.instructions}</span>

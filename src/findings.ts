@@ -377,6 +377,11 @@ export interface ImportOptions {
   min_severity?: Severity;
   /** at most this many new tasks, the most severe first (default 100) */
   limit?: number;
+  /**
+   * whether what this scan no longer reports counts as fixed (default true). Off for imports by agents: a report an
+   * agent hands in proves what it contains, not what it leaves out, so only the person's scans verify fixes.
+   */
+  verify?: boolean;
 }
 
 export interface ImportResult {
@@ -458,7 +463,8 @@ export function importFindings(opts: ImportOptions, actor = "human"): ImportResu
         type: "bug",
         status,
         priority: PRIORITY[p.severity],
-        workdir,
+        // as the person wrote it (~/code/shop), like any other task; findings match on the resolved path
+        workdir: given || null,
       },
       actor,
     );
@@ -474,7 +480,7 @@ export function importFindings(opts: ImportOptions, actor = "human"): ImportResu
   // Findings this tool reported before in this folder and no longer does. A done one is verified fixed; an open one
   // may have been fixed some other way, or the scan was partial: say so once, and leave the decision to people.
   const tools = [...new Set([...scannedWith(values, format), ...all.map((p) => p.tool)])];
-  if (tools.length) {
+  if (tools.length && opts.verify !== false) {
     const earlier = board.db
       .prepare(
         `SELECT f.*, t.status AS task_status FROM findings f JOIN tasks t ON t.id = f.task_id

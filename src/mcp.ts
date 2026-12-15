@@ -4,7 +4,7 @@ import { z } from "zod";
 import { AGENTS_DIR, type AgentState, agentSummaries, loadAgents } from "./agents.ts";
 import type { Caller } from "./auth.ts";
 import * as board from "./db.ts";
-import { findingMetrics, listFindings } from "./findings.ts";
+import { FORMATS, findingMetrics, importFindings, listFindings, SEVERITIES } from "./findings.ts";
 import { approve } from "./gate.ts";
 import { requestMerge } from "./github.ts";
 
@@ -27,6 +27,52 @@ const type = z.enum(board.TASK_TYPES);
 const isReviewer = (agent: string) => loadAgents(AGENTS_DIR).some((a) => a.name === agent && a.picks === "review");
 /** Whether an agent may ask for merges: `can_merge: true` in its agent file. */
 const canMerge = (agent: string) => loadAgents(AGENTS_DIR).some((a) => a.name === agent && a.can_merge);
+/** Whether an agent may import scanner reports: `can_import_findings: true` in its agent file. */
+const canImportFindings = (agent: string) => loadAgents(AGENTS_DIR).some((a) => a.name === agent && a.can_import_findings);
+/** The most new tasks one import by an agent may create, so a run cannot flood the board. */
+export const AGENT_IMPORT_LIMIT = 50;
+
+interface ImportArgs {
+  report: string;
+  task_id?: number;
+  format?: (typeof FORMATS)[number];
+  min_severity?: (typeof SEVERITIES)[number];
+  limit?: number;
+  workdir?: string;
+}
+
+/**
+ * import_findings. An agent run imports a report about the task it has claimed: the findings are for that task's
+ * working directory, wait in Backlog, are capped at AGENT_IMPORT_LIMIT, and never verify a fix (see ImportOptions.verify).
+ * The person may name any folder, like the CLI.
+ */
+export function importAsCaller(a: ImportArgs, agent: string, trusted: boolean) {
+  if (trusted) {
+    const workdir = a.workdir ?? (a.task_id != null ? board.getTask(a.task_id).workdir : null);
+    return importFindings({ report: a.report, format: a.format, min_severity: a.min_severity, limit: a.limit, workdir }, agent);
+  }
+  if (!canImportFindings(agent))
+    throw new board.BoardError(`${agent} may not import findings: the person can set can_import_findings: true in its agent file`, 403);
+  if (a.workdir != null) throw new board.BoardError("agents import for the task they work on: pass task_id, not workdir", 403);
+  if (a.task_id == null) throw new board.BoardError("task_id is required: the task you claimed and scanned the code of");
+  const task = board.getTask(a.task_id);
+  if (task.claimed_by !== agent) throw new board.BoardError(`claim task ${task.id} first: you import findings for a task you work on`, 403);
+  if (!task.workdir) throw new board.BoardError(`task ${task.id} has no working directory to import findings for`);
+  const limit = Math.min(a.limit ?? AGENT_IMPORT_LIMIT, AGENT_IMPORT_LIMIT);
+  const res = importFindings(
+    { report: a.report, format: a.format, min_severity: a.min_severity, limit, workdir: task.workdir, status: "backlog", verify: false },
+    agent,
+  );
+  const ids = (xs: number[]) => xs.map((x) => `#${x}`).join(", ");
+  const parts = [
+    `${res.total} reported`,
+    res.created.length && `new: ${ids(res.created)}`,
+    res.reopened.length && `reopened: ${ids(res.reopened)}`,
+    res.over_limit && `${res.over_limit} over the limit, not imported`,
+  ].filter(Boolean);
+  board.addMessage(task.id, agent, `Imported a ${res.format} report: ${parts.join("; ")}. New findings wait in Backlog.`);
+  return res;
+}
 
 /**
  * What an agent run may do to a task's status, on top of the board's own rules:
@@ -207,6 +253,23 @@ Never leave a task you claimed in in_progress when you stop.`,
     },
     // the fingerprint is the board's own business
     wrap((a: { state?: string; severity?: string }) => listFindings(a).map(({ fingerprint: _, ...f }) => f)),
+  );
+
+  s.registerTool(
+    "import_findings",
+    {
+      description:
+        "Hand the board a security scanner's report (SARIF, trufflehog JSON, OCSF/Prowler JSON or Nuclei JSONL) about the code of a task you claimed: each finding becomes a bug task in Backlog for the person to look at, and one already on the board is not duplicated. Only for agents allowed to import findings. Run the scanner from your working directory so the paths in the report are relative to it, and pass its output exactly as it wrote it: never write or edit a report yourself. A scan you import does not count as proof that a finding is fixed.",
+      inputSchema: {
+        report: z.string().describe("the scanner's output file, as text"),
+        task_id: z.number().int().optional().describe("the task you claimed; its working directory is the scanned folder"),
+        format: z.enum(FORMATS).optional().describe("detected when left out; needed for an empty trufflehog or Nuclei report"),
+        min_severity: z.enum(SEVERITIES).optional().describe("leave out findings below this (default low)"),
+        limit: z.number().int().min(0).optional().describe(`the most new tasks, the most severe first (at most ${AGENT_IMPORT_LIMIT} for agents)`),
+        workdir: z.string().optional().describe("the person only: the scanned folder, when it is not a task's"),
+      },
+    },
+    wrap((a: ImportArgs) => importAsCaller(a, agent, trusted)),
   );
 
   s.registerTool(

@@ -95,6 +95,26 @@ even with no findings, and an empty trufflehog or Nuclei report counts once you 
 
 The same report imported for another folder is a different set of findings.
 
+## Imports by agents
+
+An agent can run a scanner itself and hand the board its report, for example a dev that runs Semgrep on its branch
+before asking for review. It is off for every agent: turn on **Can import findings** in the agent editor, or put
+`can_import_findings: true` in its file, and allow the scanner in `allowed_tools` (such as `Bash(semgrep *)`).
+
+The agent calls `import_findings` with the report and the task it has claimed. Because a report from an agent is only
+as honest as the agent, the board limits what it can do:
+
+- **Only for its own task.** The findings are for that task's working directory. An agent cannot name another folder.
+- **Everything waits in *Backlog*.** New findings, and done ones the report brings back, wait for you; nothing starts a run.
+- **At most 50 new tasks** per import, the most severe first.
+- **It never verifies a fix.** A report proves what it contains, not what it leaves out, so a finding missing from an
+  agent's scan stays *fixed*, not *verified*. Only your own imports verify.
+- **It is on the record.** The agent's note in the task's thread lists the tasks it created or reopened, and the
+  [audit log](/guides/audit-and-metrics) names it as the importer.
+
+Agents should run the scanner from their working directory, so the report's paths match the ones in your scans.
+The same rules for secrets, snippets and untrusted text apply as for any import.
+
 ## Dismissing
 
 Not every finding is real. Open the task and click **Dismiss**, or run `npm run board -- dismiss <id> -m "<reason>"`,

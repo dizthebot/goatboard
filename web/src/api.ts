@@ -143,6 +143,8 @@ export interface AgentConfig {
   can_merge?: boolean;
   /** "findings": takes only security findings on its own, and other agents leave those to it */
   scope?: "all" | "findings";
+  /** may hand the board a scanner's report about the task it works on (board.import_findings) */
+  can_import_findings?: boolean;
   engine: "claude" | "codex";
   model?: string;
   sandbox?: "read-only" | "workspace-write";

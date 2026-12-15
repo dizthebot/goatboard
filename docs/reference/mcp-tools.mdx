@@ -43,6 +43,14 @@ reason.
   `dismissed`, with `dismissed_reason`). Both filters take comma-separated values. See [Security findings](/guides/security-findings).
 </ResponseField>
 
+<ResponseField name="import_findings" type="report, task_id?, format?, min_severity?, limit?, workdir?">
+  Import a scanner's report, as `board import` does. Agents need `can_import_findings: true` and pass `task_id`, a task
+  they have claimed: the findings are for its working directory, new and reopened ones go to *Backlog*, at most 50 new
+  tasks are created, and the scan never verifies a fix. A note in the task's thread lists what was imported. The person
+  may pass `workdir` instead. Answers what `POST /api/findings/import` answers. See
+  [Imports by agents](/guides/security-findings#imports-by-agents).
+</ResponseField>
+
 <ResponseField name="finding_metrics" type="">
   Where the board stands on security findings: open by severity, fixed, verified and dismissed counts, mean days to
   fix, the overdue ones and the oldest open one. See [Security metrics](/guides/audit-and-metrics#security-metrics).
@@ -50,7 +58,7 @@ reason.
 
 <ResponseField name="list_agents" type="no input">
   The configured agents with `name`, `role`, `description`, `picks`, `takes_unassigned`, `can_merge`,
-  `only_security_findings` and `enabled`, plus their
+  `only_security_findings`, `can_import_findings` and `enabled`, plus their
   current `status` (`idle` for an agent that has not run yet), `current_task` and `last_seen`. Use it to choose an assignee.
 </ResponseField>
 

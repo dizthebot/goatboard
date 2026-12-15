@@ -46,6 +46,10 @@ describe("engines", () => {
       assert.equal(validateAgent({ name: "rv", can_merge: "yes" as never }).can_merge, false, "only a real true counts");
       assert.match(serializeAgent(validateAgent({ name: "rv", can_merge: true })), /\ncan_merge: true\n/);
       assert.doesNotMatch(serializeAgent(validateAgent({ name: "rv" })), /can_merge/);
+      assert.equal(validateAgent({ name: "sc" }).can_import_findings, false, "agents may not import findings unless the person says so");
+      assert.equal(validateAgent({ name: "sc", can_import_findings: "true" as never }).can_import_findings, false);
+      assert.match(serializeAgent(validateAgent({ name: "sc", can_import_findings: true })), /\ncan_import_findings: true\n/);
+      assert.doesNotMatch(serializeAgent(validateAgent({ name: "sc" })), /can_import_findings/);
       writeFileSync(join(d, "bad.md"), "---\nname: bad\nengine: codex\nsandbox: danger-full-access\n---\n");
       writeFileSync(join(d, "odd.md"), "---\nname: odd\nengine: gemini\n---\n");
       assert.deepEqual(
