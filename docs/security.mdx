@@ -96,6 +96,13 @@ an agent cannot talk its way past it:
 Pushing still runs your repository's CI on code an agent wrote. Treat it as you would a pull request from someone you
 do not fully trust: CI that uses secrets on pull requests can be made to leak them by the code under test.
 
+## Security gate
+
+With the [security gate](/guides/security-gate) on (it is off by default), a branch that changes authentication,
+secrets, CI, containers, infrastructure or dependencies needs two approvals from two different reviewers, the second
+one by a security reviewer or by you. The board enforces it on every agent's approval and merge request; you are not
+held.
+
 ## Scanner reports
 
 [Security findings](/guides/security-findings) turn a scanner's report into tasks. A report quotes the scanned code,

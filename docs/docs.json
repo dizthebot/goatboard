@@ -48,6 +48,7 @@
           "guides/running-agents",
           "guides/pull-requests",
           "guides/security-findings",
+          "guides/security-gate",
           "guides/cli",
           "guides/codex",
           "guides/claude-code"

@@ -320,3 +320,45 @@ describe("who takes findings (agent scope)", () => {
     assert.match(findingNotes("work", id, agent({ allowed_tools: ["Read", "Edit"] })), /write a test/);
   });
 });
+
+describe("verification by a later scan", () => {
+  beforeEach(reset);
+
+  test("a done finding the next scan no longer reports is verified; an open one is flagged once", () => {
+    const report = sarif(
+      [
+        { ruleId: "js/sql-injection", message: { text: "one" }, locations: [loc("src/a.js", 1)] },
+        { ruleId: "js/sql-injection", message: { text: "two" }, locations: [loc("src/b.js", 1)] },
+      ],
+      [sqlRule],
+    );
+    const [a, b] = f.importFindings({ report, workdir: "/repo/v" }).created;
+    board.updateTask(a, { status: "done" });
+    assert.equal(f.listFindings().find((x) => x.task_id === a)?.state, "fixed");
+
+    // a clean scan by the same tool, in the same folder
+    const clean = sarif([], [sqlRule]);
+    const r = f.importFindings({ report: clean, workdir: "/repo/v" });
+    assert.deepEqual(r.verified, [a]);
+    assert.deepEqual(r.gone, [b]);
+    assert.equal(f.listFindings().find((x) => x.task_id === a)?.state, "verified");
+    assert.match(board.getTask(a).messages.at(-1)?.body ?? "", /fix is verified/);
+    assert.equal(f.importFindings({ report: clean, workdir: "/repo/v" }).gone.length, 0, "said once");
+
+    // another folder or another tool proves nothing
+    const otherTool = sarif([], [], "Semgrep");
+    assert.equal(f.importFindings({ report: otherTool, workdir: "/repo/v" }).verified.length, 0);
+
+    // reopening needs a new verification
+    board.updateTask(a, { status: "todo" });
+    assert.equal(f.getFinding(a)?.verified_at, null);
+    assert.equal(f.getFinding(a)?.closed_at, null);
+  });
+
+  test("an empty trufflehog or Nuclei report is a clean scan when the format is named", () => {
+    const [id] = f.importFindings({ report: nuclei, workdir: "/repo/n" }).created;
+    board.updateTask(id, { status: "done" });
+    assert.ok(f.getFinding(id)?.closed_at);
+    assert.deepEqual(f.importFindings({ report: "", format: "nuclei", workdir: "/repo/n" }).verified, [id]);
+  });
+});

@@ -82,6 +82,12 @@ describe("settings", () => {
     assert.equal(getSettings().pull_requests, "off");
     assert.equal(setSettings({ pull_requests: "open" }).pull_requests, "open");
     assert.throws(() => setSettings({ pull_requests: "always" as never }), /pull_requests must be one of: off, open, ask, auto/);
+    assert.equal(getSettings().security_gate, false);
+    assert.ok(getSettings().sensitive_paths.includes("**/*.tf"));
+    assert.deepEqual(setSettings({ security_gate: true, sensitive_paths: [" a/** ", "a/**", "", "b"] }).sensitive_paths, ["a/**", "b"]);
+    assert.throws(() => setSettings({ security_gate: "yes" as never }), /security_gate must be true or false/);
+    assert.throws(() => setSettings({ sensitive_paths: "a" as never }), /sensitive_paths/);
+    setSettings({ security_gate: false });
     setSettings({ pull_requests: "off" });
   });
 });

@@ -65,7 +65,8 @@ a comment. Moving a task to any status other than `in_progress` releases its cla
 
 Claims made through this endpoint also consider unassigned tasks.
 
-Tasks from `GET /api/tasks` also carry `finding_severity`, `finding_kind` and `finding_dismissed` (`1` or `0`), all
+Tasks also carry the security gate's `sensitive` (a JSON list of the sensitive files their branch changes, or `null`),
+`approved_by` and `sec_approved_by` (who gave each key). Tasks from `GET /api/tasks` also carry `finding_severity`, `finding_kind` and `finding_dismissed` (`1` or `0`), all
 `null` for a task that tracks no finding.
 
 ## Security findings
@@ -75,9 +76,10 @@ See [Security findings](/guides/security-findings).
 | Method | Path | |
 |---|---|---|
 | `POST` | `/api/findings/import` | Turn a scanner's report into tasks. Answers `201` with what happened. Accepts bodies up to 32 MB. |
-| `GET` | `/api/findings` | Every finding with its task's `title`, `status` and `workdir`, and its `state`: `open`, `fixed` (the task is done) or `dismissed`. Most severe first. Query: `state` and `severity` (comma-separated). |
+| `GET` | `/api/findings` | Every finding with its task's `title`, `status` and `workdir`, and its `state`: `open`, `fixed` (the task is done), `verified` (done, and a later scan no longer reports it) or `dismissed`. Most severe first. Query: `state` and `severity` (comma-separated). |
 | `POST` | `/api/tasks/:id/dismiss` | Dismiss the task's finding. Body: `{ "reason": "…" }`, required. The task moves to `done`. `404` if the task tracks no finding. |
 | `DELETE` | `/api/tasks/:id/dismiss` | Undo a dismissal. The task moves to `backlog`. |
+| `POST` | `/api/tasks/:id/security-approval` | The person's security key on a task held by the [security gate](/guides/security-gate). Once the review is in too, the task moves to `done`. |
 
 **`POST /api/findings/import`** body:
 
@@ -89,11 +91,14 @@ See [Security findings](/guides/security-findings).
 <ResponseField name="limit" type="integer">At most this many new tasks, the most severe first. Defaults to 100.</ResponseField>
 
 The answer has `format`, `total` (findings in the report), `created` and `reopened` (task ids), and the counts
-`updated` (already on the board), `dismissed` (dismissed earlier, left alone), `below_threshold` and `over_limit`.
+`updated` (already on the board), `dismissed` (dismissed earlier, left alone), `below_threshold` and `over_limit`, and
+`verified` and `gone` (task ids this tool reported before in this folder and no longer does: done ones are verified,
+open ones get a note). An empty `report` is a clean scan when `format` is `trufflehog` or `nuclei`.
 
 A finding has `id`, `task_id`, `fingerprint`, `tool`, `kind` (`code`, `dependency`, `secret`, `cloud` or `web`),
 `rule`, `severity`, `cwe`, `location` (one place per line), `dismissed_reason`, `dismissed_by`, `first_seen`,
-`last_seen` and `seen_count`.
+`last_seen`, `seen_count`, `workdir`, `closed_at` (when its task was done), `verified_at` (when a later scan no
+longer reported it) and `gone_at` (when a scan stopped reporting it while its task was open).
 
 ## Messages, inbox and events
 
@@ -124,8 +129,8 @@ and `prompt` as a string. Invalid values answer `400` with the reason.
 
 | Method | Path | |
 |---|---|---|
-| `GET` | `/api/runner` | `enabled`, `concurrency`, `daily_budget_usd`, `pull_requests`, `spent_today` and the `running` runs. |
-| `PATCH` | `/api/runner` | Change `enabled`, `concurrency` (clamped to 1–8), `daily_budget_usd` (at least 0) or `pull_requests` (`off`, `open`, `ask` or `auto`). |
+| `GET` | `/api/runner` | `enabled`, `concurrency`, `daily_budget_usd`, `pull_requests`, `security_gate`, `sensitive_paths`, `spent_today` and the `running` runs. |
+| `PATCH` | `/api/runner` | Change `enabled`, `concurrency` (clamped to 1–8), `daily_budget_usd` (at least 0), `pull_requests` (`off`, `open`, `ask` or `auto`), `security_gate` (`true` or `false`) or `sensitive_paths` (a list of globs). |
 | `POST` | `/api/runner/stop-all` | Pause the runner and stop every run. |
 | `GET` | `/api/runs` | Up to 200 runs, newest first. Query: `task` (id), `status`. |
 | `GET` | `/api/runs/:id/log` | The run's log as `{ kind, text }` lines; `kind` is `init`, `text`, `tool`, `result`, `error` or `stderr`. |

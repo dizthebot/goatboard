@@ -1,0 +1,60 @@
+---
+title: "Security gate"
+description: "Two keys for sensitive changes: a branch that touches auth, secrets, CI, infrastructure or dependencies needs the usual review and a security review."
+---
+
+Some changes deserve a second pair of eyes. With the **security gate** on, a task whose branch changes a sensitive
+file needs two approvals from **two different reviewers** before it can be done or merged: the usual review, and a
+security review. It is off by default.
+
+## Turn it on
+
+Open **Settings** and set **Two keys** to **On** under *Security*. The list of **sensitive paths** shows up below it:
+one glob per line, matched against each changed path in lowercase. The default list covers:
+
+| What | Globs (a few) |
+|---|---|
+| Authentication and sessions | `**/*auth*`, `**/*login*`, `**/*session*`, `**/*password*`, `**/*token*`, `**/*permission*` |
+| Secrets and keys | `**/*secret*`, `**/*crypt*`, `**/.env*`, `**/*.pem`, `**/*.key` |
+| CI | `.github/**`, `**/.gitlab-ci.yml` |
+| Containers and infrastructure | `**/dockerfile*`, `**/docker-compose*.y*ml`, `**/*.tf`, `**/k8s/**`, `**/helm/**` |
+| Dependencies | `**/package.json`, lockfiles, `**/requirements*.txt`, `**/go.mod`, `**/cargo.toml`, `**/pom.xml`… |
+
+Or with the API: `PATCH /api/runner` with `{ "security_gate": true, "sensitive_paths": [ … ] }`.
+
+## How it works
+
+<Steps>
+  <Step title="A task reaches review">
+    For a top-level task in a git repository, the board lists the files its `board/task-N` branch changes against
+    the repository's checked-out branch. If any is sensitive, the task is **gated**: a note in the thread lists the
+    files, and the task's details show a **Two keys** row.
+  </Step>
+  <Step title="The first key: the usual review">
+    The reviewer reviews as always. When it approves (sets the task to *Done*, or asks to merge it), the board records
+    its key instead and keeps the task in *Review*, unclaimed. The reviewer is told so, and its prompt warned it
+    beforehand.
+  </Step>
+  <Step title="The second key: a security review">
+    If an enabled agent reviews only security work (`picks: review` and **Only security findings**, like the
+    **Review** template), it takes the task, reviews the sensitive files with that in mind and approves it.
+    Without one, the task lands in **Needs you**, with an **Approve security** button on its card and in the task.
+  </Step>
+  <Step title="Both keys are in">
+    The task moves to *Done*, or the merge goes ahead as [Pull requests](/guides/pull-requests#merging) describes.
+  </Step>
+</Steps>
+
+The same reviewer cannot give both keys. Sending the task back (to *To do*, *Blocked*…) clears both keys: the next
+version needs two new reviews.
+
+## What it does not cover
+
+- **You are not held.** The gate holds agents. From the UI or the CLI you can still move any task to *Done*; use
+  **Approve security** to leave a record of your review.
+- **Only top-level tasks in a git repository.** Their branch is what gets merged. Subtasks share it, and tasks
+  without a repository have no diff to look at.
+- **Not security findings.** A finding's fix is reviewed by the security reviewer already, when there is one (see
+  [A security team](/guides/security-findings#a-security-team)).
+- **Not workflows.** The board never pushes a branch that changes `.github/workflows/` or `.github/actions/`, gated or
+  not. See [Security](/security#github).

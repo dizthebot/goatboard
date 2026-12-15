@@ -1051,6 +1051,38 @@ function Settings({ r, guard }: { r: RunnerState | null; guard: Guard }) {
                 </div>
               </div>
               <div className="set-hint">{L.prModeHint[r.pull_requests]}</div>
+              <div className="set-section">{L.security}</div>
+              <div className="set-row" title={L.securityGateTitle}>
+                <span>{L.securityGate}</span>
+                <div className="seg">
+                  {[false, true].map((on) => (
+                    <button
+                      type="button"
+                      key={String(on)}
+                      aria-pressed={r.security_gate === on}
+                      className={r.security_gate === on ? "on" : ""}
+                      onClick={() => guard(api.setRunner({ security_gate: on }))}
+                    >
+                      {on ? L.on : L.off}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="set-hint">{L.securityGateHint(r.security_gate)}</div>
+              {r.security_gate && (
+                <label className="set-paths">
+                  <span>{L.sensitivePaths}</span>
+                  <textarea
+                    className="mono"
+                    rows={5}
+                    spellCheck={false}
+                    defaultValue={r.sensitive_paths.join("\n")}
+                    key={r.sensitive_paths.join("|")}
+                    onBlur={(e) => guard(api.setRunner({ sensitive_paths: e.target.value.split("\n") }))}
+                  />
+                  <span className="set-hint">{L.sensitivePathsHint}</span>
+                </label>
+              )}
             </>
           )}
         </div>
@@ -1279,6 +1311,16 @@ function InboxStrip({ items, onOpen, guard }: { items: InboxItem[]; onOpen: (id:
               </span>
             </span>
           </button>
+          {!!m.task_needs_security && (
+            <button
+              type="button"
+              className="btn primary tiny inbox-done"
+              title={L.approveSecurityTip}
+              onClick={() => guard(api.securityApprove(m.task_id))}
+            >
+              {L.approveSecurity}
+            </button>
+          )}
           {m.task_merge_state === "requested" && (
             <button type="button" className="btn primary tiny inbox-done" onClick={() => guard(api.merge(m.task_id))}>
               {L.approveMerge}
@@ -1643,6 +1685,7 @@ function TaskDetailView({
             </span>
           </dd>
           {t.finding && <FindingRows f={t.finding} guard={guard} />}
+          {t.sensitive && <GateRow t={t} guard={guard} />}
           {t.pr_url && (
             <>
               <dt>{L.pullRequest}</dt>
@@ -2225,14 +2268,14 @@ const TEMPLATES: Record<GeneralTemplate | SecurityTemplate, () => AgentConfig> =
   secreview: () => ({
     ...blankAgent(),
     name: "secreview",
-    description: "Reviews the fixes for security findings; does not change code",
+    description: "Reviews fixes for security findings, and changes to sensitive files held by the security gate",
     picks: "review",
     scope: "findings",
     permission_mode: "default",
     allowed_tools: [...BASE_TOOLS, ...GIT_READ, ...TEST_TOOLS],
     max_budget_usd: 1,
-    prompt: `You are the security reviewer. You review fixes for security findings; you do not change code.
-- Read the finding, the triage note and the diff against the base branch.
+    prompt: `You are the security reviewer. You review fixes for security findings, and changes to sensitive files that the security gate holds for a second review. You do not change code.
+- Read the finding and the triage note, or the gate's note on which files are sensitive, then the diff against the base branch.
 - Check the fix at its root: would the same attack work through another entry point, with another encoding, or with the next input? Is the test a real attack that fails without the fix?
 - Check that the change adds no new weakness: broader permissions, disabled checks, secrets, unsafe defaults, a suppression comment instead of a fix.
 - Run the tests. Then accept it, saying what you verified, or send it back with the concrete changes it needs.`,
@@ -2861,6 +2904,8 @@ function FindingRows({ f, guard }: { f: Finding; guard: Guard }) {
       <dt>{L.seenLabel}</dt>
       <dd className="static wrap finding-row">
         <span className="muted">{L.seenText(ago(f.first_seen), ago(f.last_seen), f.seen_count)}</span>
+        {f.verified_at && <span className="pill verified">{L.verified}</span>}
+        {f.gone_at && !f.verified_at && <span className="muted">· {L.goneHint}</span>}
         {f.dismissed_reason ? (
           <>
             <span className="finding-dismissed">{L.dismissedBy(who(f.dismissed_by ?? "human"), f.dismissed_reason)}</span>
@@ -2892,6 +2937,35 @@ function FindingRows({ f, guard }: { f: Finding; guard: Guard }) {
               {L.dismiss}
             </button>
           </form>
+        )}
+      </dd>
+    </>
+  );
+}
+
+/** The security gate on a task: the sensitive files, the two keys, and the person's key. */
+function GateRow({ t, guard }: { t: TaskDetail; guard: Guard }) {
+  const { t: L } = usePrefs();
+  const who = useWho();
+  const files: string[] = JSON.parse(t.sensitive ?? "[]");
+  return (
+    <>
+      <dt>{L.gateLabel}</dt>
+      <dd className="static wrap finding-row">
+        <span className="ellipsis" title={files.join("\n")}>
+          {L.gateFiles(
+            files
+              .slice(0, 2)
+              .map((f) => f.split("/").pop())
+              .join(", "),
+            Math.max(0, files.length - 2),
+          )}
+        </span>
+        <span className="muted">{L.gateKeys(t.approved_by ? who(t.approved_by) : null, t.sec_approved_by ? who(t.sec_approved_by) : null)}</span>
+        {t.status === "review" && !t.sec_approved_by && (
+          <button type="button" className="btn primary tiny" title={L.approveSecurityTip} onClick={() => guard(api.securityApprove(t.id))}>
+            {L.approveSecurity}
+          </button>
         )}
       </dd>
     </>
@@ -2962,7 +3036,10 @@ function ImportDialog({ onClose, onShow, guard }: { onClose: () => void; onShow:
         {result && (
           <div className="import-result">
             <b>{result.format.toUpperCase()}</b>
-            <span>{L.importDone(result.created.length, result.reopened.length, result.updated, result.below_threshold + result.over_limit)}</span>
+            <span>
+              {L.importDone(result.created.length, result.reopened.length, result.updated, result.below_threshold + result.over_limit)}
+              {result.verified.length > 0 && ` · ${L.verifiedN(result.verified.length)}`}
+            </span>
           </div>
         )}
         <div className="modal-foot">

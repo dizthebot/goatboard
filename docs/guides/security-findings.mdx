@@ -85,6 +85,13 @@ importing the next scan:
 | On the board and open | Nothing changes, except **Seen**: when it was last reported and how many scans reported it. |
 | On the board and *Done* | The fix did not hold, or it came back: the task is **reopened** with a note in its thread. |
 | Dismissed | Left alone. |
+| Gone from the scan, and *Done* | **Verified**: the task shows *Verified by a rescan*, with a note in its thread. |
+| Gone from the scan, and open | A note once: the scanner no longer reports it, so review it and close it if it is fixed. |
+
+"Gone" means that the same tool, scanning the same folder, no longer reports it, so **import full scans**: a scan of
+part of the repository would make the rest look fixed. A clean scan counts: SARIF and OCSF reports name their tool
+even with no findings, and an empty trufflehog or Nuclei report counts once you name its format
+(`--format nuclei`). A finding's state is `open`, `fixed` (done, not verified yet), `verified` or `dismissed`.
 
 The same report imported for another folder is a different set of findings.
 

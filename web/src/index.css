@@ -2472,3 +2472,24 @@ code {
   flex-wrap: wrap;
   row-gap: 2px;
 }
+.pill.verified {
+  color: var(--ok, #2f9e5b);
+  background: color-mix(in oklab, var(--ok, #2f9e5b) 14%, transparent);
+}
+.set-paths {
+  margin-top: 10px;
+  display: grid;
+  gap: 6px;
+  font-size: 12.5px;
+}
+.set-paths textarea {
+  width: 100%;
+  resize: vertical;
+  font-size: 11.5px;
+  padding: 6px 8px;
+  border: 1px solid var(--line-2);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--text);
+  outline: 0;
+}

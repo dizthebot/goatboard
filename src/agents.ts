@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFil
 import { join, resolve } from "node:path";
 
 /** Where the runner reads agent definitions from; the UI's agent editor writes here too. */
-export const AGENTS_DIR = join(resolve(import.meta.dirname, ".."), "agents");
+export const AGENTS_DIR = process.env.BOARD_AGENTS_DIR ?? join(resolve(import.meta.dirname, ".."), "agents");
 
 export interface AgentConfig {
   name: string;

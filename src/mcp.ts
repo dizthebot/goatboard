@@ -5,6 +5,7 @@ import { AGENTS_DIR, type AgentState, agentSummaries, loadAgents } from "./agent
 import type { Caller } from "./auth.ts";
 import * as board from "./db.ts";
 import { listFindings } from "./findings.ts";
+import { approve } from "./gate.ts";
 import { requestMerge } from "./github.ts";
 
 const ok = (data: unknown) => ({ content: [{ type: "text" as const, text: typeof data === "string" ? data : JSON.stringify(data, null, 2) }] });
@@ -116,6 +117,11 @@ Never leave a task you claimed in in_progress when you stop.`,
     },
     wrap(({ id, note, ...patch }: { id: number; note?: string } & board.TaskPatch) => {
       if (!trusted) checkStatusChange(board.getTask(id), patch.status, agent, isReviewer(agent));
+      if (!trusted && patch.status === "done") {
+        // a gated task needs two keys: this approval may be the first one
+        const g = approve(id, agent);
+        if (!g.pass) return { gate: "waiting", message: g.message, note: note && board.addMessage(id, agent, note) };
+      }
       return board.updateTask(id, patch, agent, note);
     }),
   );
@@ -164,6 +170,10 @@ Never leave a task you claimed in in_progress when you stop.`,
       try {
         if (!trusted && !canMerge(agent))
           throw new board.BoardError(`${agent} may not merge: the person can set can_merge: true in its agent file`, 403);
+        if (!trusted) {
+          const g = approve(a.id, agent);
+          if (!g.pass) return { gate: "waiting", message: g.message };
+        }
         return await requestMerge(a.id, agent, { trusted }, a.note);
       } catch (e) {
         // a refused request is recorded in the task's thread, with its reason, not only told to the agent

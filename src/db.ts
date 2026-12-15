@@ -33,6 +33,10 @@ export interface Task {
   /** the commit that was reviewed: the only one the board will merge */
   merge_sha: string | null;
   merge_at: number | null;
+  /** security gate: JSON list of the sensitive files the branch changes, and who gave each key */
+  sensitive: string | null;
+  approved_by: string | null;
+  sec_approved_by: string | null;
   created_at: number;
   updated_at: number;
   /** set by listTasks when the task tracks a security finding */
@@ -57,6 +61,10 @@ export interface Finding {
   first_seen: number;
   last_seen: number;
   seen_count: number;
+  workdir: string | null;
+  closed_at: number | null;
+  verified_at: number | null;
+  gone_at: number | null;
 }
 
 export interface Run {
@@ -204,6 +212,13 @@ if (!cols.includes("handled_id")) db.exec("ALTER TABLE tasks ADD COLUMN handled_
 if (!cols.includes("pr_url")) db.exec("ALTER TABLE tasks ADD COLUMN pr_url TEXT");
 for (const c of ["merge_state TEXT", "merge_by TEXT", "merge_sha TEXT", "merge_at INTEGER"])
   if (!cols.includes(c.split(" ")[0])) db.exec(`ALTER TABLE tasks ADD COLUMN ${c}`);
+// the security gate (gate.ts): the sensitive files a branch changes, and the two keys
+for (const c of ["sensitive TEXT", "approved_by TEXT", "sec_approved_by TEXT"])
+  if (!cols.includes(c.split(" ")[0])) db.exec(`ALTER TABLE tasks ADD COLUMN ${c}`);
+const fcols = (db.prepare("PRAGMA table_info(findings)").all() as { name: string }[]).map((c) => c.name);
+// where it was found, when its task was done, when a later scan no longer reported it (verified), when it went missing
+for (const c of ["workdir TEXT", "closed_at INTEGER", "verified_at INTEGER", "gone_at INTEGER"])
+  if (!fcols.includes(c.split(" ")[0])) db.exec(`ALTER TABLE findings ADD COLUMN ${c}`);
 
 function checkType(type: unknown) {
   if (type != null && !TASK_TYPES.includes(type as TaskType)) throw new BoardError(`invalid type: ${type}`);
@@ -376,8 +391,11 @@ export function updateTask(id: number, patch: TaskPatch, actor = "human", note?:
         now(),
         id,
       );
-      // moving the task out of review calls off a merge that was asked for
-      if (patch.status && patch.status !== "review") db.prepare(`UPDATE tasks SET merge_state = NULL WHERE id = ? AND ${PENDING_MERGE}`).run(id);
+      // moving the task out of review calls off a merge that was asked for, and the gate's keys: new work, new review
+      if (patch.status && patch.status !== "review") {
+        db.prepare(`UPDATE tasks SET merge_state = NULL WHERE id = ? AND ${PENDING_MERGE}`).run(id);
+        if (patch.status !== "done") db.prepare("UPDATE tasks SET approved_by = NULL, sec_approved_by = NULL WHERE id = ?").run(id);
+      }
     }
     if (patch.type && patch.type !== before.type) {
       db.prepare("INSERT INTO messages (task_id, author, kind, body, created_at) VALUES (?, ?, 'status', ?, ?)").run(
@@ -495,6 +513,8 @@ export interface ClaimOpts {
    * to agents that take only those. A task assigned to the agent by name or role is claimable either way.
    */
   findings?: "only" | "skip";
+  /** a security reviewer (gate.ts): it also takes gated tasks waiting for the security key */
+  security_reviewer?: boolean;
 }
 
 /** Atomically claim a specific task, or the best ready one for this agent. */
@@ -505,8 +525,13 @@ export function claimTask(agent: string, opts: ClaimOpts = {}): Task | null {
   const unassigned = opts.unassigned ?? true;
   const isFinding = "EXISTS (SELECT 1 FROM findings f WHERE f.task_id = t.id)";
   const scope = opts.findings === "only" ? isFinding : opts.findings === "skip" ? `NOT ${isFinding}` : "1";
+  // a gated task approved by a reviewer waits for the security key: only security reviewers take it then
+  const waitingSecurity = "(t.sensitive IS NOT NULL AND t.approved_by IS NOT NULL AND t.sec_approved_by IS NULL)";
+  const review = opts.security_reviewer
+    ? `(${scope} OR ${waitingSecurity})`
+    : `(${scope} AND NOT (t.sensitive IS NOT NULL AND t.approved_by IS NOT NULL))`;
   // reviews are picked regardless of who did the work
-  const who = from === "review" ? scope : `(t.assignee IN (?, ?)${unassigned ? ` OR (t.assignee IS NULL AND ${scope})` : ""})`;
+  const who = from === "review" ? review : `(t.assignee IN (?, ?)${unassigned ? ` OR (t.assignee IS NULL AND ${scope})` : ""})`;
   // an epic with subtasks is a container: its subtasks are the work, so nobody claims it from To do
   const notContainer = from === "todo" ? " AND NOT (t.type = 'epic' AND EXISTS (SELECT 1 FROM tasks c WHERE c.parent_id = t.id))" : "";
   const whoArgs = from === "review" ? [] : [agent, opts.role ?? agent];
@@ -673,7 +698,8 @@ const MENTIONS_HUMAN = "(' ' || m.body || ' ') LIKE '%@human%'";
 export function needsYou() {
   return db
     .prepare(
-      `SELECT m.*, t.title AS task_title, t.status AS task_status, t.merge_state AS task_merge_state FROM messages m JOIN tasks t ON t.id = m.task_id
+      `SELECT m.*, t.title AS task_title, t.status AS task_status, t.merge_state AS task_merge_state,
+         (t.sensitive IS NOT NULL AND t.sec_approved_by IS NULL AND t.status = 'review') AS task_needs_security FROM messages m JOIN tasks t ON t.id = m.task_id
        WHERE m.author != 'human' AND ${MENTIONS_HUMAN} AND t.status != 'done'
          AND m.id > t.handled_id
          AND m.id > COALESCE((SELECT MAX(h.id) FROM messages h WHERE h.task_id = t.id AND h.author = 'human'), 0)

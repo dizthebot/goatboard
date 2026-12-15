@@ -7,6 +7,7 @@ import { AGENTS_DIR, type AgentConfig, loadAgents, sandboxFor, TOOL_PATTERN } fr
 import { issueRunToken, revokeRunToken, TOKEN_FILE } from "./auth.ts";
 import * as board from "./db.ts";
 import { getFinding } from "./findings.ts";
+import { checkGate, DEFAULT_SENSITIVE_PATHS } from "./gate.ts";
 import { PR_MODES, type PrMode, processMerges, rootOf, syncPr } from "./github.ts";
 
 const ROOT = resolve(import.meta.dirname, "..");
@@ -127,8 +128,18 @@ export interface RunnerSettings {
   daily_budget_usd: number;
   /** what the board does on GitHub when a task reaches review (github.ts) */
   pull_requests: PrMode;
+  /** two keys (review and security review) for branches that change sensitive files (gate.ts) */
+  security_gate: boolean;
+  sensitive_paths: string[];
 }
-const DEFAULTS: RunnerSettings = { enabled: false, concurrency: 2, daily_budget_usd: 10, pull_requests: "off" };
+const DEFAULTS: RunnerSettings = {
+  enabled: false,
+  concurrency: 2,
+  daily_budget_usd: 10,
+  pull_requests: "off",
+  security_gate: false,
+  sensitive_paths: DEFAULT_SENSITIVE_PATHS,
+};
 
 export const getSettings = (): RunnerSettings => ({ ...DEFAULTS, ...board.getSetting<Partial<RunnerSettings>>("runner", {}) });
 export const setSettings = (patch: Partial<RunnerSettings>) => {
@@ -137,6 +148,12 @@ export const setSettings = (patch: Partial<RunnerSettings>) => {
   }
   if (patch.pull_requests != null && !PR_MODES.includes(patch.pull_requests))
     throw new board.BoardError(`pull_requests must be one of: ${PR_MODES.join(", ")}`);
+  if (patch.security_gate != null && typeof patch.security_gate !== "boolean") throw new board.BoardError("security_gate must be true or false");
+  if (patch.sensitive_paths != null) {
+    const ok = Array.isArray(patch.sensitive_paths) && patch.sensitive_paths.every((p) => typeof p === "string" && p.length <= 200);
+    if (!ok || patch.sensitive_paths.length > 200) throw new board.BoardError("sensitive_paths must be a list of at most 200 globs");
+    patch.sensitive_paths = [...new Set(patch.sensitive_paths.map((p) => p.trim()).filter(Boolean))];
+  }
   const next = { ...getSettings(), ...patch };
   board.setSetting("runner", next);
   return next;
@@ -355,6 +372,16 @@ export function findingsScope(agent: AgentConfig, all: AgentConfig[]): "only" | 
   return specialist ? "skip" : undefined;
 }
 
+/** For a review held by the security gate: which files, and which key this reviewer gives. */
+export function gateNotes(kind: board.Run["kind"], taskId: number, agent: AgentConfig) {
+  const t = board.getTask(taskId) as board.Task;
+  if (kind !== "review" || !t.sensitive) return "";
+  const files = (JSON.parse(t.sensitive) as string[]).slice(0, 20).join(", ");
+  if (agent.scope === "findings")
+    return `\nThis change touches sensitive files (${files}) and needs your security review on top of the usual one${t.approved_by ? `, which ${t.approved_by} gave` : ""}. Review those files for authentication and authorization mistakes, secrets, weak cryptography, unsafe defaults, broader permissions and risky dependency changes.`;
+  return `\nThis change touches sensitive files (${files}). Review it as usual: if you accept it, a security review follows, and the board tells you so when you set the status.`;
+}
+
 /** Whether an agent can change files: those that cannot (a triager, an auditor) get no fixing instructions. */
 const canEdit = (a: AgentConfig) =>
   a.engine === "codex"
@@ -406,7 +433,7 @@ function buildPrompt(kind: board.Run["kind"], agent: AgentConfig, taskId: number
 Your working directory is ${workdir}. Only modify files inside it.${agent.engine === "claude" ? "\nRun one command per Bash call: a command chained with ;, && or | needs every part to be allowed, or it is denied." : ""}
 
 ${describe(taskId)}
-${typeNotes(kind, (board.getTask(taskId) as board.Task).type)}${findingNotes(kind, taskId, agent)}`;
+${typeNotes(kind, (board.getTask(taskId) as board.Task).type)}${findingNotes(kind, taskId, agent)}${gateNotes(kind, taskId, agent)}`;
   if (kind === "work")
     return `${common}
 You have already claimed task #${taskId} (it is in_progress and assigned to you).
@@ -713,6 +740,7 @@ export function tick() {
         from: agent.picks,
         unassigned: agent.unassigned,
         findings: findingsScope(agent, agents),
+        security_reviewer: agent.picks === "review" && agent.scope === "findings",
       });
       if (task) launch(agent, task.id, agent.picks === "review" ? "review" : "work");
     }
@@ -726,7 +754,13 @@ export function tick() {
 
 /** A task reaching review pushes its tree's branch and opens the pull request, when the board does that. */
 function onTaskUpdated(taskId: number, { before, after }: { before: board.Task; after: board.Task }) {
-  if (after.status !== "review" || before.status === "review" || getSettings().pull_requests === "off") return;
+  if (after.status !== "review" || before.status === "review") return;
+  try {
+    checkGate(taskId);
+  } catch (e) {
+    console.error("[gate]", e);
+  }
+  if (getSettings().pull_requests === "off") return;
   try {
     syncPr(rootOf(taskId).id).catch((e) => console.error("[github]", e));
   } catch {}

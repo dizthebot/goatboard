@@ -95,6 +95,25 @@ const es = {
     restored: "restauró el hallazgo",
   },
   security: "Seguridad",
+  securityGate: "Doble llave",
+  securityGateTitle: "Dos aprobaciones de revisores distintos para ramas que tocan ficheros sensibles",
+  on: "Sí",
+  off: "No",
+  securityGateHint: (on: boolean): string =>
+    on
+      ? "Una rama que toca auth, secretos, CI, contenedores, IaC o dependencias necesita la revisión normal y una de seguridad (el agente de revisión de seguridad o tú)."
+      : "Apagada: una revisión basta, como siempre.",
+  sensitivePaths: "Rutas sensibles",
+  sensitivePathsHint: "Un glob por línea, en minúsculas.",
+  gateLabel: "Doble llave",
+  gateFiles: (files: string, more: number) => `Toca ${files}${more ? ` y ${more} más` : ""}`,
+  gateKeys: (review: string | null, security: string | null) =>
+    [review ? `revisión: ${review}` : "falta la revisión", security ? `seguridad: ${security}` : "falta la de seguridad"].join(" · "),
+  approveSecurity: "Aprobar seguridad",
+  approveSecurityTip: "Tu llave de seguridad: con la revisión ya hecha, la tarea pasa a Hecho",
+  verified: "Verificado por reescaneo",
+  verifiedN: (n: number) => `${n} ${n === 1 ? "arreglo verificado" : "arreglos verificados"}`,
+  goneHint: "El último escaneo ya no lo reporta",
   severity: { critical: "Crítica", high: "Alta", medium: "Media", low: "Baja", info: "Info" } as Record<string, string>,
   findingLabel: "Hallazgo",
   whereLabel: "Dónde",
@@ -396,6 +415,25 @@ const en: Dict = {
     restored: "restored the finding",
   },
   security: "Security",
+  securityGate: "Two keys",
+  securityGateTitle: "Two approvals from different reviewers for branches that change sensitive files",
+  on: "On",
+  off: "Off",
+  securityGateHint: (on) =>
+    on
+      ? "A branch that changes auth, secrets, CI, containers, infrastructure or dependencies needs the usual review and a security review (by the security review agent, or by you)."
+      : "Off: one review is enough, as always.",
+  sensitivePaths: "Sensitive paths",
+  sensitivePathsHint: "One glob per line, lowercase.",
+  gateLabel: "Two keys",
+  gateFiles: (files, more) => `Changes ${files}${more ? ` and ${more} more` : ""}`,
+  gateKeys: (review, security) =>
+    [review ? `review: ${review}` : "review missing", security ? `security: ${security}` : "security missing"].join(" · "),
+  approveSecurity: "Approve security",
+  approveSecurityTip: "Your security key: with the review in, the task moves to Done",
+  verified: "Verified by a rescan",
+  verifiedN: (n) => `${n} ${n === 1 ? "fix" : "fixes"} verified`,
+  goneHint: "The last scan no longer reports it",
   severity: { critical: "Critical", high: "High", medium: "Medium", low: "Low", info: "Info" },
   findingLabel: "Finding",
   whereLabel: "Where",

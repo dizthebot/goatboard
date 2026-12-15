@@ -9,6 +9,7 @@ import { AGENTS_DIR, deleteAgent, saveAgent } from "./agents.ts";
 import { type Caller, COOKIE, identify, loadBoardToken, sameSecret, secretOf, TOKEN_FILE } from "./auth.ts";
 import * as board from "./db.ts";
 import * as findings from "./findings.ts";
+import { approveAsPerson } from "./gate.ts";
 import { approveMerge, cancelMerge, requestMerge } from "./github.ts";
 import { handleMcp } from "./mcp.ts";
 import * as runner from "./runner.ts";
@@ -157,6 +158,7 @@ app.post("/api/tasks/:id/dismiss", async (c) => {
   const { reason } = await c.req.json<{ reason?: string }>().catch(() => ({ reason: undefined }));
   return c.json(findings.dismissFinding(id(c.req.param("id")), reason ?? "", actor(c)));
 });
+app.post("/api/tasks/:id/security-approval", (c) => c.json(approveAsPerson(id(c.req.param("id")))));
 app.delete("/api/tasks/:id/dismiss", (c) => c.json(findings.restoreFinding(id(c.req.param("id")), actor(c))));
 
 app.get("/api/needs-you", (c) => c.json(board.needsYou()));
@@ -234,6 +236,8 @@ app.patch("/api/runner", async (c) => {
     ...(patch.concurrency != null && { concurrency: Math.max(1, Math.min(8, Number(patch.concurrency))) }),
     ...(patch.daily_budget_usd != null && { daily_budget_usd: Math.max(0, Number(patch.daily_budget_usd)) }),
     ...(patch.pull_requests != null && { pull_requests: patch.pull_requests }),
+    ...(patch.security_gate != null && { security_gate: patch.security_gate }),
+    ...(patch.sensitive_paths != null && { sensitive_paths: patch.sensitive_paths }),
   });
   return c.json(next);
 });

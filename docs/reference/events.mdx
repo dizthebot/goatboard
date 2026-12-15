@@ -40,6 +40,7 @@ An event looks like this:
 | `task.pr` | The board recorded the pull request of a top-level task's branch. | `pr_url`. |
 | `task.merge` | A merge was asked for, approved, done, or called off. | `merge_state`: `requested`, `approved`, `merged`, or `null` when called off or stopped. |
 | `findings.imported` | A scanner's report was imported. Not tied to a task: each new task also has its `task.created`. | What the import answered, and the `workdir`. |
+| `task.gate` | The security gate held a task, or someone gave one of its keys. | `state`: `required` (with the `files`), `approved` or `security_approved` (with `by`). |
 | `finding.dismissed` | A task's finding was dismissed. | `reason`. |
 | `finding.restored` | A dismissal was undone. | Empty. |
 | `message.created` | Someone commented. | The message and the `mentions` it contains. |

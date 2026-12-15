@@ -289,6 +289,15 @@ export function detectFormat(values: unknown[]): Format {
   throw new board.BoardError("unknown report format: expected SARIF, trufflehog JSON, OCSF JSON (Prowler) or Nuclei JSON lines");
 }
 
+/** The tools that ran, even when they found nothing: a clean scan verifies earlier fixes too. */
+function scannedWith(values: unknown[], format: Format): string[] {
+  if (format === "trufflehog" || format === "nuclei") return [format];
+  if (format === "sarif")
+    return values.flatMap((v) => (Array.isArray(obj(v).runs) ? obj(v).runs : []).map((r: any) => clean(obj(obj(r.tool).driver).name, 60) || "SARIF"));
+  const items = values.length === 1 && Array.isArray(values[0]) ? (values[0] as unknown[]) : values;
+  return items.map((it) => clean(obj(obj(obj(it).metadata).product).name, 60) || "OCSF");
+}
+
 /** Every finding in a report, with the copies it repeats merged into one. */
 export function parseReport(text: string, format?: string): Parsed[] {
   if (format && !FORMATS.includes(format as Format)) throw new board.BoardError(`unknown format: ${format} (one of ${FORMATS.join(", ")})`);
@@ -372,6 +381,10 @@ export interface ImportResult {
   dismissed: number;
   below_threshold: number;
   over_limit: number;
+  /** done, and this scan no longer reports them: the fix is verified */
+  verified: number[];
+  /** still open, but this scan no longer reports them */
+  gone: number[];
 }
 
 export function importFindings(opts: ImportOptions, actor = "human"): ImportResult {
@@ -385,11 +398,28 @@ export function importFindings(opts: ImportOptions, actor = "human"): ImportResu
   // one folder, one spelling: ~/code/shop and /Users/me/code/shop are the same findings
   const given = opts.workdir?.trim();
   const workdir = given ? resolve(given.replace(/^~(?=$|\/)/, homedir())) : null;
-  const values = readJson(opts.report);
+  // a clean trufflehog or Nuclei scan writes nothing at all
+  const empty = !opts.report.trim();
+  if (empty && opts.format !== "trufflehog" && opts.format !== "nuclei")
+    throw new board.BoardError("the report is empty (for a clean trufflehog or Nuclei scan, name the format)");
+  const values = empty ? [] : readJson(opts.report);
   const format = (opts.format as Format | undefined) ?? detectFormat(values);
-  const all = parseReport(opts.report, format);
-  const res: ImportResult = { format, total: all.length, created: [], reopened: [], updated: 0, dismissed: 0, below_threshold: 0, over_limit: 0 };
+  const all = empty ? [] : parseReport(opts.report, format);
+  const res: ImportResult = {
+    format,
+    total: all.length,
+    created: [],
+    reopened: [],
+    updated: 0,
+    dismissed: 0,
+    below_threshold: 0,
+    over_limit: 0,
+    verified: [],
+    gone: [],
+  };
   const t = Date.now();
+  // everything this scan reports, whatever the filters: what is missing from it is what the scanner no longer sees
+  const reported = new Set(all.map((p) => fingerprint(p, workdir)));
   // the most severe first, so a limit keeps what matters
   for (const p of [...all].sort((a, b) => rank(a.severity) - rank(b.severity))) {
     if (rank(p.severity) > rank(min)) {
@@ -399,7 +429,7 @@ export function importFindings(opts: ImportOptions, actor = "human"): ImportResu
     const fp = fingerprint(p, workdir);
     const known = findingRow(fp);
     if (known) {
-      board.db.prepare("UPDATE findings SET last_seen = ?, seen_count = seen_count + 1 WHERE id = ?").run(t, known.id);
+      board.db.prepare("UPDATE findings SET last_seen = ?, seen_count = seen_count + 1, gone_at = NULL WHERE id = ?").run(t, known.id);
       const task = board.getTask(known.task_id);
       if (known.dismissed_reason) res.dismissed++;
       else if (task.status === "done") {
@@ -427,11 +457,35 @@ export function importFindings(opts: ImportOptions, actor = "human"): ImportResu
     );
     board.db
       .prepare(
-        `INSERT INTO findings (task_id, fingerprint, tool, kind, rule, severity, cwe, location, first_seen, last_seen)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO findings (task_id, fingerprint, tool, kind, rule, severity, cwe, location, first_seen, last_seen, workdir)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(task.id, fp, p.tool, p.kind, p.rule, p.severity, p.cwe, p.locations.join("\n") || "(unknown)", t, t);
+      .run(task.id, fp, p.tool, p.kind, p.rule, p.severity, p.cwe, p.locations.join("\n") || "(unknown)", t, t, workdir);
     res.created.push(task.id);
+  }
+
+  // Findings this tool reported before in this folder and no longer does. A done one is verified fixed; an open one
+  // may have been fixed some other way, or the scan was partial: say so once, and leave the decision to people.
+  const tools = [...new Set([...scannedWith(values, format), ...all.map((p) => p.tool)])];
+  if (tools.length) {
+    const earlier = board.db
+      .prepare(
+        `SELECT f.*, t.status AS task_status FROM findings f JOIN tasks t ON t.id = f.task_id
+         WHERE f.workdir IS ? AND f.tool IN (${tools.map(() => "?").join(",")}) AND f.dismissed_reason IS NULL`,
+      )
+      .all(workdir, ...tools) as unknown as (board.Finding & { task_status: string })[];
+    for (const f of earlier) {
+      if (reported.has(f.fingerprint)) continue;
+      if (f.task_status === "done" && !f.verified_at) {
+        board.db.prepare("UPDATE findings SET verified_at = ? WHERE id = ?").run(t, f.id);
+        board.addMessage(f.task_id, "system", `${f.tool} no longer reports this finding: the fix is verified.`);
+        res.verified.push(f.task_id);
+      } else if (f.task_status !== "done" && !f.gone_at) {
+        board.db.prepare("UPDATE findings SET gone_at = ? WHERE id = ?").run(t, f.id);
+        board.addMessage(f.task_id, "system", `${f.tool} no longer reports this finding. If it is fixed, review and close the task.`);
+        res.gone.push(f.task_id);
+      }
+    }
   }
   board.emit("findings.imported", actor, null, { ...res, workdir });
   return res;
@@ -441,7 +495,10 @@ export function getFinding(taskId: number) {
   return (board.db.prepare("SELECT * FROM findings WHERE task_id = ?").get(taskId) as unknown as board.Finding | undefined) ?? null;
 }
 
-/** Every finding with the state of its task: open, fixed (its task is done) or dismissed. */
+/**
+ * Every finding with the state of its task: open, fixed (its task is done), verified (done, and a later scan no longer
+ * reports it) or dismissed.
+ */
 export function listFindings(filter: { state?: string; severity?: string } = {}) {
   const rows = board.db
     .prepare(
@@ -449,7 +506,10 @@ export function listFindings(filter: { state?: string; severity?: string } = {})
        ORDER BY CASE f.severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 WHEN 'low' THEN 3 ELSE 4 END, f.id`,
     )
     .all() as unknown as (board.Finding & { title: string; status: string; workdir: string | null })[];
-  const withState = rows.map((r) => ({ ...r, state: r.dismissed_reason ? "dismissed" : r.status === "done" ? "fixed" : "open" }));
+  const withState = rows.map((r) => ({
+    ...r,
+    state: r.dismissed_reason ? "dismissed" : r.status === "done" ? (r.verified_at ? "verified" : "fixed") : "open",
+  }));
   const states = filter.state?.split(",");
   const sevs = filter.severity?.split(",");
   return withState.filter((r) => (!states || states.includes(r.state)) && (!sevs || sevs.includes(r.severity)));
@@ -477,3 +537,13 @@ export function restoreFinding(taskId: number, actor = "human") {
   board.emit("finding.restored", actor, taskId, {});
   return getFinding(taskId);
 }
+
+// When a finding's task is closed, and when it is opened again: closing times feed the metrics, and a reopened task
+// needs a new scan to be verified again.
+board.bus.on("event", (ev: board.BoardEvent) => {
+  if (ev.type !== "task.updated" || !ev.task_id) return;
+  const { before, after } = ev.payload as { before: board.Task; after: board.Task };
+  if (before.status === after.status) return;
+  if (after.status === "done") board.db.prepare("UPDATE findings SET closed_at = ? WHERE task_id = ?").run(ev.created_at, ev.task_id);
+  else if (before.status === "done") board.db.prepare("UPDATE findings SET closed_at = NULL, verified_at = NULL WHERE task_id = ?").run(ev.task_id);
+});

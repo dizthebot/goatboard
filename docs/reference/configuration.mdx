@@ -12,6 +12,7 @@ description: "Environment variables, settings, and the files GoatBoard creates."
 | `BOARD_AGENT_ENV` | runner | empty | Comma-separated names of extra environment variables passed to agents. Agents get only a small set by default; see [Agent files](/reference/agent-files#the-command-a-run-uses). |
 | `BOARD_TOKEN_FILE` | server, CLI | `board.token` in the board's folder | Where the board token is kept. |
 | `BOARD_TOKEN` | server, CLI | the file's contents | Use this board token instead of the file. |
+| `BOARD_AGENTS_DIR` | server | `agents/` in the board's folder | Where agent files are read from and written to. |
 | `BOARD_URL` | CLI | `http://localhost:7777` | Where the CLI finds the server. |
 | `BOARD_AS` | CLI | `human` | The name the CLI acts under. |
 
@@ -26,6 +27,8 @@ The runner's settings are stored in the database and changed from **Settings** i
 | `concurrency` | `2` | Runs active at once, 1 to 8. |
 | `daily_budget_usd` | `10` | No new runs once today's spend reaches it. |
 | `pull_requests` | `off` | `open` pushes a task's branch and opens its pull request when it reaches review; `ask` and `auto` also merge it when an agent allowed to merge asks, after your approval (`ask`) or as soon as its checks pass (`auto`). See [Pull requests](/guides/pull-requests). |
+| `security_gate` | `false` | Two keys (a review and a security review) for top-level tasks whose branch changes a sensitive file. See [Security gate](/guides/security-gate). |
+| `sensitive_paths` | a list of globs | What counts as sensitive for the gate: up to 200 globs, matched in lowercase. |
 
 Interface preferences are stored in the browser (`localStorage`): `lang`, `theme`, `hideDone` and `lastWorkdir`, the
 last working directory used in the New task dialog. Without a saved choice, the language follows the browser and the

@@ -40,6 +40,10 @@ export interface Task {
   merge_sha: string | null;
   created_at: number;
   updated_at: number;
+  /** security gate: JSON list of the sensitive files its branch changes, and who gave each key */
+  sensitive?: string | null;
+  approved_by?: string | null;
+  sec_approved_by?: string | null;
   /** set when the task tracks a security finding */
   finding_severity?: Severity | null;
   finding_kind?: string | null;
@@ -65,6 +69,9 @@ export interface Finding {
   first_seen: number;
   last_seen: number;
   seen_count: number;
+  closed_at?: number | null;
+  verified_at?: number | null;
+  gone_at?: number | null;
 }
 
 export interface ImportResult {
@@ -76,6 +83,8 @@ export interface ImportResult {
   dismissed: number;
   below_threshold: number;
   over_limit: number;
+  verified: number[];
+  gone: number[];
 }
 
 export interface Message {
@@ -155,6 +164,8 @@ export interface RunnerState {
   concurrency: number;
   daily_budget_usd: number;
   pull_requests: PrMode;
+  security_gate: boolean;
+  sensitive_paths: string[];
   spent_today: number;
   running: Run[];
 }
@@ -178,6 +189,8 @@ export interface InboxItem extends Message {
   task_status: Status;
   /** only in Needs you: a merge an agent asked for is approved right from the card */
   task_merge_state?: Task["merge_state"];
+  /** a gated task waiting for the person's security approval */
+  task_needs_security?: number;
 }
 
 async function req<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -220,6 +233,7 @@ export const api = {
   importFindings: (b: { report: string; workdir: string | null; status: "backlog" | "todo"; min_severity: Severity }) =>
     req<ImportResult>("POST", "/api/findings/import", b),
   dismiss: (id: number, reason: string) => req<Finding>("POST", `/api/tasks/${id}/dismiss`, { reason }),
+  securityApprove: (id: number) => req<Task>("POST", `/api/tasks/${id}/security-approval`, {}),
   restore: (id: number) => req<Finding>("DELETE", `/api/tasks/${id}/dismiss`),
 };
 
