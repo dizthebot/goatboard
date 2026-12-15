@@ -10,8 +10,12 @@ those files.
 ## Open the editor
 
 - **New agent**: the **+** next to *Agents* in the sidebar, or <kbd>⌘</kbd>+<kbd>K</kbd> → *New agent*.
-- **Edit an agent**: open its page from the sidebar and click the gear next to its name, or <kbd>⌘</kbd>+<kbd>K</kbd> →
-  *Edit agent …*.
+- **Edit an agent**: hover over it in the sidebar, click the **⋯** next to its name and choose **Edit**. You can also
+  open its page and click the gear next to its name, or press <kbd>⌘</kbd>+<kbd>K</kbd> → *Edit agent …*.
+- **Delete an agent**: the same **⋯** menu → **Delete**, or **Delete** inside the editor.
+
+Only agents with a file in `agents/` have the **⋯** menu. An agent that only talks to the board through MCP has no
+file to edit.
 
 <Frame>
   <img src="/images/agent-editor.png" alt="The agent editor with the Tester template" />
@@ -92,8 +96,10 @@ limit) and **Attempts** (1 to 10): how many runs may end without moving the task
 
 Defaults to the name. Tasks assigned to the role also go to this agent, so several agents can share one.
 
-Saving writes `agents/<name>.md` and the runner picks it up straight away. **Delete** removes the file; an agent with
-a run in progress cannot be deleted until you stop the run.
+Saving writes `agents/<name>.md` and the runner picks it up straight away, also for an agent that already exists:
+changes to its prompt, model or limits apply from its next run, and a run in progress keeps the settings it started
+with. Renaming an agent renames its file. **Delete** removes the file; an agent with a run in progress cannot be
+deleted until you stop the run.
 
 ## Make the planner use it
 

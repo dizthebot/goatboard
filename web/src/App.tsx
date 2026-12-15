@@ -156,6 +156,14 @@ const Icon = {
   ),
   edit: svg(14, <path d="M10.5 2.8l2.7 2.7L6 12.7l-3.4.7.7-3.4z" {...stroke} />),
   trash: svg(14, <path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.2a1 1 0 001 .8h3.8a1 1 0 001-.8l.6-8.2" {...stroke} />),
+  dots: svg(
+    14,
+    <>
+      <circle cx="3.5" cy="8" r="1.25" fill="currentColor" />
+      <circle cx="8" cy="8" r="1.25" fill="currentColor" />
+      <circle cx="12.5" cy="8" r="1.25" fill="currentColor" />
+    </>,
+  ),
   chevron: svg(12, <path d="M5 6.5l3 3 3-3" {...stroke} strokeWidth={1.6} />),
   sun: svg(
     14,
@@ -379,11 +387,14 @@ function Menu({
   items,
   className = "",
   align = "left",
+  label,
 }: {
   trigger: ReactNode;
   items: MenuItem[];
   className?: string;
   align?: "left" | "right";
+  /** title and accessible name for a trigger that is only an icon */
+  label?: string;
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -403,6 +414,10 @@ function Menu({
       <button
         type="button"
         className={`menu-trigger ${open ? "open" : ""}`}
+        title={label}
+        aria-label={label}
+        aria-haspopup="menu"
+        aria-expanded={open}
         onClick={(e) => {
           e.stopPropagation();
           setOpen(!open);
@@ -787,23 +802,49 @@ function Sidebar({
                 ? L.agentTip(a.file ?? "", a.picks ?? "todo", !!a.unassigned, a.model, ago(a.last_seen))
                 : L.externalAgentTip(ago(a.last_seen));
               return (
-                <button
-                  type="button"
-                  key={a.name}
-                  className={`nav-item agent ${on ? "on" : ""} ${a.enabled === false ? "disabled" : ""}`}
-                  onClick={() => setView({ kind: "agent", name: a.name })}
-                  title={tip}
-                >
-                  <Avatar name={a.name} size={18} live={!!run} />
-                  <span className="nav-label">{a.name}</span>
-                  {run ? (
-                    <span className="agent-busy" title={L.agentWorking(a.name)}>
-                      <Typing />
-                    </span>
-                  ) : a.enabled === false ? (
-                    <span className="nav-count">{L.disabled}</span>
-                  ) : null}
-                </button>
+                <div key={a.name} className={`agent-row ${a.configured ? "has-menu" : ""}`}>
+                  <button
+                    type="button"
+                    className={`nav-item agent ${on ? "on" : ""} ${a.enabled === false ? "disabled" : ""}`}
+                    onClick={() => setView({ kind: "agent", name: a.name })}
+                    title={tip}
+                  >
+                    <Avatar name={a.name} size={18} live={!!run} />
+                    <span className="nav-label">{a.name}</span>
+                    {run ? (
+                      <span className="agent-busy" title={L.agentWorking(a.name)}>
+                        <Typing />
+                      </span>
+                    ) : a.enabled === false ? (
+                      <span className="nav-count">{L.disabled}</span>
+                    ) : null}
+                  </button>
+                  {/* only agents with a file in agents/ can be edited; external ones just talk through MCP */}
+                  {a.configured && (
+                    <Menu
+                      className="agent-menu"
+                      align="right"
+                      label={L.agentActions(a.name)}
+                      trigger={Icon.dots}
+                      items={[
+                        { key: "edit", label: L.edit, icon: Icon.edit, onSelect: () => onEditAgent(a.name) },
+                        {
+                          key: "delete",
+                          label: L.delete,
+                          icon: Icon.trash,
+                          onSelect: () => {
+                            if (!confirm(L.confirmDeleteAgent(a.name))) return;
+                            guard(
+                              api.deleteAgent(a.name).then(() => {
+                                if (on) setView({ kind: "all" });
+                              }),
+                            );
+                          },
+                        },
+                      ]}
+                    />
+                  )}
+                </div>
               );
             })}
           </nav>

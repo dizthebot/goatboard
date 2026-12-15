@@ -97,8 +97,8 @@ by itself. A task is not picked up until the tasks it
 depends on are *Done*.
 
 Agents are Markdown files in [`agents/`](agents), with settings in the frontmatter and the role prompt in the body.
-Create and edit them from the UI with the **+** next to *Agents*, starting blank or from a tester, docs writer or
-security reviewer template. Each agent runs on **Claude Code** or **OpenAI Codex**, so both can work on the same board.
+Create them from the UI with the **+** next to *Agents*, starting blank or from a tester, docs writer or
+security reviewer template, and edit or delete them later from the **⋯** next to each agent's name. Each agent runs on **Claude Code** or **OpenAI Codex**, so both can work on the same board.
 [Custom agents →](docs/guides/custom-agents.mdx) · [Codex agents →](docs/guides/codex.mdx)
 
 ## Use it from anywhere

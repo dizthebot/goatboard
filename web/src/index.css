@@ -587,6 +587,48 @@ code {
 .agent-busy {
   color: var(--ok);
 }
+/* the ⋯ menu next to a configured agent: shown on hover or focus, over the row's right end */
+.agent-row {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+.agent-row .agent-menu {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  opacity: 0;
+  transition: opacity 0.1s;
+}
+.agent-menu .menu-trigger {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  justify-content: center;
+  color: var(--muted);
+}
+.agent-menu .menu-trigger:hover,
+.agent-menu .menu-trigger.open {
+  color: var(--text);
+}
+.agent-row:hover .agent-menu,
+.agent-menu:focus-within,
+.agent-menu:has(.menu-trigger.open) {
+  opacity: 1;
+}
+/* make room for the ⋯ so it never covers the badge on the right */
+.agent-row.has-menu:hover .nav-item,
+.agent-row.has-menu:focus-within .nav-item {
+  padding-right: 32px;
+}
+@media (hover: none) {
+  .agent-row .agent-menu {
+    opacity: 1;
+  }
+  .agent-row.has-menu .nav-item {
+    padding-right: 32px;
+  }
+}
 
 /* runner card */
 .runner {
