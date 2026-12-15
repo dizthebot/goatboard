@@ -60,8 +60,9 @@ Only committed work is pushed. The dev agent commits in the worktree; anything l
 
 ## Merging
 
-With **Ask me** or **Auto**, a reviewer agent that approves a top-level task asks the board to merge it, with the
-`board.merge_task` tool, instead of setting it to *Done*. Only agents whose file says `can_merge: true` may ask; it is
+With **Ask me** or **Auto**, a reviewer agent that approves a top-level task on a git repository asks the board to
+merge it, with the `board.merge_task` tool, instead of setting it to *Done*. Tasks without a repository are marked
+*Done* as before. Only agents whose file says `can_merge: true` may ask; it is
 off for every agent, including the default reviewer, until you turn it on in the agent editor (**Can ask for
 merges**) or in the file.
 

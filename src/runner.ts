@@ -341,10 +341,13 @@ function typeNotes(kind: board.Run["kind"], type: board.TaskType) {
   return "";
 }
 
-/** Whether this review ends in a merge request: an agent allowed to merge, reviewing a top-level task, merges on. */
-function mergesHere(agent: AgentConfig, taskId: number) {
+/**
+ * Whether this review ends in a merge request: an agent allowed to merge, reviewing a top-level task that works in a
+ * git repository, with merging on. Anywhere else it marks the task done as usual, since a request could only be refused.
+ */
+export function mergesHere(agent: Pick<AgentConfig, "can_merge">, taskId: number, workdir: string) {
   const mode = getSettings().pull_requests;
-  return agent.can_merge && (mode === "ask" || mode === "auto") && !(board.getTask(taskId) as board.Task).parent_id;
+  return agent.can_merge && (mode === "ask" || mode === "auto") && !(board.getTask(taskId) as board.Task).parent_id && isGit(workdir);
 }
 
 function buildPrompt(kind: board.Run["kind"], agent: AgentConfig, taskId: number, workdir: string, wakeMsg?: board.Message) {
@@ -365,7 +368,7 @@ Never end your turn with the task still in_progress.`;
     return `${common}
 You have claimed task #${taskId} for review. Inspect the changes in the working directory (e.g. git status, git diff, git log against the base branch, run tests if any).
 Then call board.update_task on #${taskId}:
-${mergesHere(agent, taskId) ? `- if it is acceptable, call board.merge_task on #${taskId} with a short note instead of setting it to done: the board merges its pull request once its checks pass${getSettings().pull_requests === "ask" ? " and the person approves" : ""}, and then marks it done. If merge_task refuses, say why in a comment and leave the task in review,` : '- status "done" with a short note if it is acceptable,'}
+${mergesHere(agent, taskId, workdir) ? `- if it is acceptable, call board.merge_task on #${taskId} with a short note instead of setting it to done: the board merges its pull request once its checks pass${getSettings().pull_requests === "ask" ? " and the person approves" : ""}, and then marks it done. If merge_task refuses, say why in a comment and leave the task in review,` : '- status "done" with a short note if it is acceptable,'}
 - status "todo" with a note listing concrete required changes if not (the assignee will pick it up again).
 Never end your turn without updating the task.`;
   return `${common}

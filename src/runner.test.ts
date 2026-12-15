@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -7,7 +8,8 @@ import { after, describe, test } from "node:test";
 // runner.ts imports db.ts, which opens its database on import.
 const dir = mkdtempSync(join(tmpdir(), "goatboard-test-"));
 process.env.BOARD_DB = join(dir, "board.db");
-const { agentEnv, codexCommand, getSettings, parseLine, setSettings } = await import("./runner.ts");
+const { agentEnv, codexCommand, getSettings, mergesHere, parseLine, setSettings } = await import("./runner.ts");
+const board = await import("./db.ts");
 const { loadAgents } = await import("./agents.ts");
 after(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -77,6 +79,26 @@ describe("settings", () => {
     assert.equal(getSettings().pull_requests, "off");
     assert.equal(setSettings({ pull_requests: "open" }).pull_requests, "open");
     assert.throws(() => setSettings({ pull_requests: "always" as never }), /pull_requests must be one of: off, open, ask, auto/);
+    setSettings({ pull_requests: "off" });
+  });
+});
+
+describe("mergesHere", () => {
+  test("only a top-level task in a git repository, with merging on and an agent allowed to merge", () => {
+    const repo = join(dir, "repo");
+    mkdirSync(repo);
+    execFileSync("git", ["init", "-q", repo]);
+    const plain = join(dir, "plain");
+    mkdirSync(plain);
+    const top = board.createTask({ title: "top" });
+    const sub = board.createTask({ title: "sub", parent_id: top.id });
+    setSettings({ pull_requests: "ask" });
+    assert.equal(mergesHere({ can_merge: true }, top.id, repo), true);
+    assert.equal(mergesHere({ can_merge: true }, top.id, plain), false, "no repository: nothing to merge");
+    assert.equal(mergesHere({ can_merge: true }, sub.id, repo), false, "a subtask is merged with its top-level task");
+    assert.equal(mergesHere({ can_merge: false }, top.id, repo), false);
+    setSettings({ pull_requests: "open" });
+    assert.equal(mergesHere({ can_merge: true }, top.id, repo), false);
     setSettings({ pull_requests: "off" });
   });
 });

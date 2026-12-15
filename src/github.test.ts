@@ -7,9 +7,9 @@ import { after, beforeEach, describe, test } from "node:test";
 
 // db.ts opens its database on import, and the board's git and gh run from PATH: point both at throwaway ones.
 // Nothing here reaches GitHub: "origin" is a bare repository in a temporary folder and gh is a script.
-// git sets these while a hook runs (the pre-commit hook runs these tests): they would point every git command here
-// at this project's repository instead of the throwaway ones
-for (const k of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_COMMON_DIR", "GIT_PREFIX"]) delete process.env[k];
+// git sets GIT_* variables while a hook runs (the pre-commit hook runs these tests): GIT_DIR and GIT_INDEX_FILE
+// would point every git command here at this project's repository, GIT_CONFIG_PARAMETERS could carry its hooks
+for (const k of Object.keys(process.env)) if (k.startsWith("GIT_")) delete process.env[k];
 const dir = mkdtempSync(join(tmpdir(), "goatboard-gh-test-"));
 process.env.BOARD_DB = join(dir, "board.db");
 const bin = join(dir, "bin");
@@ -41,9 +41,15 @@ for (const k of ["AUTHOR", "COMMITTER"]) {
 
 const board = await import("./db.ts");
 const { approveMerge, cancelMerge, processMerges, protectedFiles, requestMerge, syncPr } = await import("./github.ts");
-after(() => rmSync(dir, { recursive: true, force: true }));
+// a merge pass may still be running git in the throwaway repositories: let it finish before removing them
+after(async () => {
+  await processMerges().catch(() => {});
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+});
 
-const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: "pipe" }).trim();
+// no hooks in the throwaway repositories, whatever the person's git config says
+const git = (cwd: string, ...args: string[]) =>
+  execFileSync("git", ["-c", "core.hooksPath=/dev/null", ...args], { cwd, encoding: "utf8", stdio: "pipe" }).trim();
 const origin = join(dir, "origin.git");
 const repo = join(dir, "repo");
 
