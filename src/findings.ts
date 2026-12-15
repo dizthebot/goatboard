@@ -56,6 +56,13 @@ const SECRET_SHAPES = [
   /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g,
 ];
 
+/** Credentials with a recognizable shape replaced with [redacted]; nothing else changes. */
+export function redact(s: string): string {
+  let out = s;
+  for (const re of SECRET_SHAPES) out = out.replace(re, "[redacted]");
+  return out;
+}
+
 /** Untrusted text made safe to show and to hand to an agent: one paragraph, no secrets, no mentions, bounded. */
 export function clean(value: unknown, max = 400): string {
   if (value == null) return "";
@@ -547,3 +554,41 @@ board.bus.on("event", (ev: board.BoardEvent) => {
   if (after.status === "done") board.db.prepare("UPDATE findings SET closed_at = ? WHERE task_id = ?").run(ev.created_at, ev.task_id);
   else if (before.status === "done") board.db.prepare("UPDATE findings SET closed_at = NULL, verified_at = NULL WHERE task_id = ?").run(ev.task_id);
 });
+
+/** How long a finding may stay open, by severity, before it is overdue. */
+export const SLA_DAYS: Record<Severity, number | null> = { critical: 7, high: 30, medium: 90, low: 180, info: null };
+const DAY = 86_400_000;
+
+/** Where the board stands on security findings: what is open, how fast fixes come, what is overdue. Dismissed ones count apart. */
+export function findingMetrics(now = Date.now()) {
+  const all = listFindings();
+  const by = <T>(f: (s: Severity) => T) => Object.fromEntries(SEVERITIES.map((s) => [s, f(s)])) as Record<Severity, T>;
+  const open = all.filter((f) => f.state === "open");
+  const closed = all.filter((f) => (f.state === "fixed" || f.state === "verified") && f.closed_at);
+  const days = (ms: number) => Math.round((ms / DAY) * 10) / 10;
+  const mean = (xs: number[]) => (xs.length ? days(xs.reduce((a, b) => a + b, 0) / xs.length) : null);
+  const overdue = open.filter((f) => {
+    const sla = SLA_DAYS[f.severity as Severity];
+    return sla != null && now - f.first_seen > sla * DAY;
+  });
+  const oldest = open.reduce<(typeof open)[number] | null>((o, f) => (!o || f.first_seen < o.first_seen ? f : o), null);
+  return {
+    open: by((s) => open.filter((f) => f.severity === s).length),
+    open_total: open.length,
+    fixed: all.filter((f) => f.state === "fixed").length,
+    verified: all.filter((f) => f.state === "verified").length,
+    dismissed: all.filter((f) => f.state === "dismissed").length,
+    /** mean days from first seen to done, over every fixed or verified finding */
+    mean_days_to_fix: mean(closed.map((f) => (f.closed_at as number) - f.first_seen)),
+    mean_days_to_fix_by_severity: by((s) => mean(closed.filter((f) => f.severity === s).map((f) => (f.closed_at as number) - f.first_seen))),
+    sla_days: SLA_DAYS,
+    overdue: overdue.map((f) => ({ task_id: f.task_id, severity: f.severity, title: f.title, days_open: days(now - f.first_seen) })),
+    oldest_open: oldest
+      ? { task_id: oldest.task_id, severity: oldest.severity, title: oldest.title, days_open: days(now - oldest.first_seen) }
+      : null,
+    last_30_days: {
+      found: all.filter((f) => now - f.first_seen <= 30 * DAY).length,
+      fixed: closed.filter((f) => now - (f.closed_at as number) <= 30 * DAY).length,
+    },
+  };
+}

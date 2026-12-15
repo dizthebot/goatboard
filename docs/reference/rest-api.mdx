@@ -76,6 +76,8 @@ See [Security findings](/guides/security-findings).
 | Method | Path | |
 |---|---|---|
 | `POST` | `/api/findings/import` | Turn a scanner's report into tasks. Answers `201` with what happened. Accepts bodies up to 32 MB. |
+| `GET` | `/api/findings/metrics` | `open` (by severity), `open_total`, `fixed`, `verified`, `dismissed`, `mean_days_to_fix` (and `mean_days_to_fix_by_severity`), `sla_days`, `overdue` and `oldest_open` (each with `task_id`, `severity`, `title` and `days_open`), and `last_30_days` (`found`, `fixed`). See [Security metrics](/guides/audit-and-metrics#security-metrics). |
+| `GET` | `/api/audit` | The [audit log](/guides/audit-and-metrics#audit-log) as JSON lines (`application/x-ndjson`), oldest first. Query: `since`, `until` (a date or milliseconds) and `tools=false` to leave out agents' tool calls. |
 | `GET` | `/api/findings` | Every finding with its task's `title`, `status` and `workdir`, and its `state`: `open`, `fixed` (the task is done), `verified` (done, and a later scan no longer reports it) or `dismissed`. Most severe first. Query: `state` and `severity` (comma-separated). |
 | `POST` | `/api/tasks/:id/dismiss` | Dismiss the task's finding. Body: `{ "reason": "…" }`, required. The task moves to `done`. `404` if the task tracks no finding. |
 | `DELETE` | `/api/tasks/:id/dismiss` | Undo a dismissal. The task moves to `backlog`. |

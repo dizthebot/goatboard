@@ -362,3 +362,68 @@ describe("verification by a later scan", () => {
     assert.deepEqual(f.importFindings({ report: "", format: "nuclei", workdir: "/repo/n" }).verified, [id]);
   });
 });
+
+describe("metrics", () => {
+  beforeEach(reset);
+
+  test("open by severity, overdue against the SLA, and mean days to fix", () => {
+    const report = sarif(
+      [
+        { ruleId: "js/sql-injection", message: { text: "one" }, locations: [loc("src/m1.js", 1)] },
+        { ruleId: "js/sql-injection", message: { text: "two" }, locations: [loc("src/m2.js", 1)] },
+      ],
+      [sqlRule],
+    );
+    const [a, b] = f.importFindings({ report, workdir: "/repo/m" }).created;
+    const day = 86_400_000;
+    board.db.prepare("UPDATE findings SET first_seen = ? WHERE task_id = ?").run(Date.now() - 40 * day, a);
+    board.db.prepare("UPDATE findings SET first_seen = ? WHERE task_id = ?").run(Date.now() - 4 * day, b);
+    board.updateTask(b, { status: "done" });
+    const m = f.findingMetrics();
+    assert.equal(m.open_total, 1);
+    assert.equal(m.open.high, 1);
+    assert.equal(m.fixed, 1);
+    assert.deepEqual(
+      m.overdue.map((o) => o.task_id),
+      [a],
+      "a high finding open for 40 days is past its 30",
+    );
+    assert.equal(Math.round(m.mean_days_to_fix ?? 0), 4);
+    assert.equal(m.oldest_open?.task_id, a);
+  });
+});
+
+describe("audit export", () => {
+  beforeEach(reset);
+
+  test("board events and agents' tool calls, oldest first, with credentials redacted", async () => {
+    const { auditRecords, auditJsonl } = await import("./audit.ts");
+    const start = Date.now();
+    const t = board.createTask({ title: "audit me" });
+    board.addMessage(t.id, "dev", `the key is ${awsKey}`);
+    const log = join(dir, "run.log");
+    const { writeFileSync } = await import("node:fs");
+    writeFileSync(
+      log,
+      `${JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", name: "Bash", input: { command: `curl -H "x: ${awsKey}" example.invalid` } }] } })}\n`,
+    );
+    board.createRun({ task_id: t.id, agent: "dev", kind: "work", workdir: dir, log_path: log, session_id: "s" });
+
+    const recs = auditRecords({ since: start });
+    const types = recs.map((r) => r.type);
+    assert.ok(types.includes("task.created"));
+    assert.ok(types.includes("run.started"));
+    const tool = recs.find((r) => r.type === "run.tool");
+    assert.equal(tool?.agent, "dev");
+    assert.match(String(tool?.tool), /Bash/);
+    const text = auditJsonl({ since: start });
+    assert.ok(!text.includes(awsKey), "no credential in the export");
+    assert.equal(text.trim().split("\n").length, recs.length);
+    for (const line of text.trim().split("\n")) JSON.parse(line);
+    assert.equal(
+      auditRecords({ since: start, tools: false }).some((r) => r.type === "run.tool"),
+      false,
+    );
+    assert.throws(() => auditRecords({ since: "yesterday-ish" }), /not a date/);
+  });
+});

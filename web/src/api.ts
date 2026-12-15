@@ -74,6 +74,21 @@ export interface Finding {
   gone_at?: number | null;
 }
 
+/** Where the board stands on security findings (GET /api/findings/metrics). */
+export interface FindingMetrics {
+  open: Record<Severity, number>;
+  open_total: number;
+  fixed: number;
+  verified: number;
+  dismissed: number;
+  mean_days_to_fix: number | null;
+  mean_days_to_fix_by_severity: Record<Severity, number | null>;
+  sla_days: Record<Severity, number | null>;
+  overdue: { task_id: number; severity: Severity; title: string; days_open: number }[];
+  oldest_open: { task_id: number; severity: Severity; title: string; days_open: number } | null;
+  last_30_days: { found: number; fixed: number };
+}
+
 export interface ImportResult {
   format: string;
   total: number;
@@ -233,6 +248,7 @@ export const api = {
   importFindings: (b: { report: string; workdir: string | null; status: "backlog" | "todo"; min_severity: Severity }) =>
     req<ImportResult>("POST", "/api/findings/import", b),
   dismiss: (id: number, reason: string) => req<Finding>("POST", `/api/tasks/${id}/dismiss`, { reason }),
+  metrics: () => req<FindingMetrics>("GET", "/api/findings/metrics"),
   securityApprove: (id: number) => req<Task>("POST", `/api/tasks/${id}/security-approval`, {}),
   restore: (id: number) => req<Finding>("DELETE", `/api/tasks/${id}/dismiss`),
 };

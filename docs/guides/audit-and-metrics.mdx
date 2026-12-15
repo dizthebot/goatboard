@@ -1,0 +1,54 @@
+---
+title: "Audit log and metrics"
+description: "Export everything the board and its agents did as JSON lines, and see where you stand on security findings."
+---
+
+## Audit log
+
+The board records every action as an event: who created, moved, claimed, commented, approved, merged, imported or
+dismissed what, and every run with its agent and cost. Each run's log also holds every tool the agent called. The
+**audit log** puts both together, one JSON object per line ([JSONL](https://jsonlines.org)), oldest first, ready for a
+SIEM or as evidence for an audit.
+
+Get it from **Export audit log** in the *Activity* view, or:
+
+```bash
+board audit --since 2026-12-01 > audit.jsonl
+board audit --since 2026-12-01 --until 2026-12-31 --no-tools   # board events only
+```
+
+Two kinds of lines:
+
+```json
+{"ts":"2026-12-15T10:02:11.120Z","source":"board","id":812,"type":"task.updated","actor":"reviewer","task_id":14,"data":{…}}
+{"ts":"2026-12-15T10:01:40.004Z","source":"run","type":"run.tool","run_id":96,"seq":3,"agent":"dev","task_id":14,"tool":"Bash {\"command\":\"npm test\"}"}
+```
+
+- `source: "board"` lines are the board's [events](/reference/events), with `type`, `actor`, `task_id` and the event's
+  `data`.
+- `source: "run"` lines are an agent's tool calls, in the order it made them (`seq`). Their `ts` is when the run
+  started: logs do not time each call. A call's input is cut at 300 characters.
+- **Credentials are redacted.** Anything with the shape of a known credential (cloud keys, tokens, private keys…) is
+  replaced with `[redacted]` in every text, whoever wrote it.
+- `--since` and `--until` take a date (`2026-12-01`), a date and time, or milliseconds since 1970.
+
+## Security metrics
+
+The *Security* view opens with a summary of your findings: how many are open, by severity, how many are overdue, how
+many were fixed and verified, and the mean time to fix. Click the overdue count to open the oldest overdue one.
+
+A finding is **overdue** when it has been open longer than its severity allows:
+
+| Severity | Days |
+|---|---|
+| Critical | 7 |
+| High | 30 |
+| Medium | 90 |
+| Low | 180 |
+| Info | never overdue |
+
+**Time to fix** runs from the first scan that reported the finding to the moment its task was done. Dismissed findings
+count apart and are never overdue.
+
+The same numbers come from `board metrics`, from `GET /api/findings/metrics` and, for agents, from the
+`finding_metrics` MCP tool, so a reporting agent can write a weekly summary.

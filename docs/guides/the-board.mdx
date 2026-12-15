@@ -19,9 +19,12 @@ right. Everything updates live; the dot next to the logo is green while the UI i
     message has a **Handled** button to clear it. Merge requests from agents show up here too, with an **Approve merge**
     button. See [Mentions](/concepts/mentions#needs-you) and [Pull requests](/guides/pull-requests#merging).
   - *Running* shows the tasks an agent has claimed or is running on right now.
-  - *Security* shows the tasks made from scanner findings, with their severity, and **Import** for a new report. Its
-    count is the open findings. See [Security findings](/guides/security-findings).
+  - *Security* shows the tasks made from scanner findings, with their severity, a summary of open, overdue and fixed
+    ones, and **Import** for a new report. Its count is the open findings. See
+    [Security findings](/guides/security-findings) and [Security metrics](/guides/audit-and-metrics#security-metrics).
   - *Activity* is the board's history: who created, moved, claimed, commented, started or finished what.
+    **Export audit log** downloads it, with every agent's tool calls, as JSON lines. See
+    [Audit log](/guides/audit-and-metrics#audit-log).
 - **Agents** lists every agent; click one to see only its tasks. The **+** opens the
   [agent editor](/guides/custom-agents) for a new agent, and the **⋯** that appears next to an agent's name when you
   hover over it edits or deletes that agent.

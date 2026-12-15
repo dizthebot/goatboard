@@ -6,6 +6,7 @@ import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { streamSSE } from "hono/streaming";
 import { AGENTS_DIR, deleteAgent, saveAgent } from "./agents.ts";
+import { auditJsonl } from "./audit.ts";
 import { type Caller, COOKIE, identify, loadBoardToken, sameSecret, secretOf, TOKEN_FILE } from "./auth.ts";
 import * as board from "./db.ts";
 import * as findings from "./findings.ts";
@@ -153,6 +154,14 @@ app.delete("/api/tasks/:id/merge", (c) => {
 
 // ---------- security findings ----------
 app.post("/api/findings/import", async (c) => c.json(findings.importFindings(await c.req.json(), actor(c)), 201));
+app.get("/api/findings/metrics", (c) => c.json(findings.findingMetrics()));
+// the audit log as JSON lines (audit.ts): a download for a SIEM or for compliance
+app.get("/api/audit", (c) => {
+  const body = auditJsonl({ since: c.req.query("since"), until: c.req.query("until"), tools: c.req.query("tools") !== "false" });
+  c.header("Content-Type", "application/x-ndjson; charset=utf-8");
+  c.header("Content-Disposition", `attachment; filename="goatboard-audit-${new Date().toISOString().slice(0, 10)}.jsonl"`);
+  return c.body(body);
+});
 app.get("/api/findings", (c) => c.json(findings.listFindings({ state: c.req.query("state"), severity: c.req.query("severity") })));
 app.post("/api/tasks/:id/dismiss", async (c) => {
   const { reason } = await c.req.json<{ reason?: string }>().catch(() => ({ reason: undefined }));

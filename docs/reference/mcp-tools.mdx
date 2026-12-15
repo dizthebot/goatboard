@@ -39,8 +39,13 @@ reason.
 
 <ResponseField name="list_findings" type="state?, severity?">
   Security findings imported from scanners, most severe first: `task_id`, `tool`, `kind`, `rule`, `severity`, `cwe`,
-  `location` (one place per line), `title`, `status`, `workdir` and `state` (`open`, `fixed` or `dismissed`, with
-  `dismissed_reason`). Both filters take comma-separated values. See [Security findings](/guides/security-findings).
+  `location` (one place per line), `title`, `status`, `workdir` and `state` (`open`, `fixed`, `verified` or
+  `dismissed`, with `dismissed_reason`). Both filters take comma-separated values. See [Security findings](/guides/security-findings).
+</ResponseField>
+
+<ResponseField name="finding_metrics" type="">
+  Where the board stands on security findings: open by severity, fixed, verified and dismissed counts, mean days to
+  fix, the overdue ones and the oldest open one. See [Security metrics](/guides/audit-and-metrics#security-metrics).
 </ResponseField>
 
 <ResponseField name="list_agents" type="no input">

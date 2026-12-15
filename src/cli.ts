@@ -66,6 +66,9 @@ const HELP = `board — agent task board CLI
   board findings [--state open,fixed,dismissed] [--severity critical,high]
   board dismiss <id> -m <reason>          a false positive or an accepted risk; later scans leave it alone
   board restore <id>                      undo a dismissal
+  board metrics                           open findings by severity, time to fix, overdue ones
+  board audit [--since date] [--until date] [--no-tools] > audit.jsonl
+                                          the audit log as JSON lines: every board event and agent tool call
 
 global: --as <name> (default $BOARD_AS or "human"), $BOARD_URL (default ${BASE})`;
 
@@ -90,6 +93,9 @@ const { values: o, positionals } = parseArgs({
     limit: { type: "string" },
     state: { type: "string" },
     severity: { type: "string" },
+    since: { type: "string" },
+    until: { type: "string" },
+    "no-tools": { type: "boolean" },
     help: { type: "boolean", short: "h" },
   },
 });
@@ -236,6 +242,31 @@ switch (cmd) {
   case "restore": {
     await api("DELETE", `/api/tasks/${args[0]}/dismiss`, undefined, as);
     console.log(`#${args[0]} restored to backlog`);
+    break;
+  }
+  case "metrics": {
+    const m = await api("GET", "/api/findings/metrics");
+    const sev = ["critical", "high", "medium", "low", "info"];
+    console.log(`open: ${m.open_total} (${sev.map((s) => `${s} ${m.open[s]}`).join(", ")})`);
+    console.log(`fixed: ${m.fixed} · verified by a rescan: ${m.verified} · dismissed: ${m.dismissed}`);
+    console.log(`mean days to fix: ${m.mean_days_to_fix ?? "-"} (${sev.map((s) => `${s} ${m.mean_days_to_fix_by_severity[s] ?? "-"}`).join(", ")})`);
+    console.log(`last 30 days: ${m.last_30_days.found} found, ${m.last_30_days.fixed} fixed`);
+    if (m.oldest_open)
+      console.log(`oldest open: #${m.oldest_open.task_id} (${m.oldest_open.severity}, ${m.oldest_open.days_open} days) ${m.oldest_open.title}`);
+    console.log(`overdue: ${m.overdue.length}`);
+    for (const f of m.overdue) console.log(`  #${f.task_id} ${f.severity}, ${f.days_open} days: ${f.title}`);
+    break;
+  }
+  case "audit": {
+    const q = new URLSearchParams();
+    if (o.since) q.set("since", o.since);
+    if (o.until) q.set("until", o.until);
+    if (o["no-tools"]) q.set("tools", "false");
+    const res = await fetch(`${BASE}/api/audit?${q}`, { headers: { authorization: `Bearer ${TOKEN}` } }).catch(() =>
+      die(`cannot reach ${BASE} — is the server running?`),
+    );
+    if (!res.ok) die((await res.json().catch(() => ({}))).error ?? res.statusText);
+    process.stdout.write(await res.text());
     break;
   }
   case "url": {

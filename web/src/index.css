@@ -2493,3 +2493,23 @@ code {
   color: var(--text);
   outline: 0;
 }
+.sec-stats {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 10px 16px 4px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--sunken);
+  font-size: 12.5px;
+}
+.sec-stat b {
+  font-size: 15px;
+}
+.sec-stats button.pill {
+  cursor: pointer;
+}
+.btn {
+  white-space: nowrap;
+}

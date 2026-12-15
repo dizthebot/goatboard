@@ -29,6 +29,8 @@ board import <report> [--workdir dir] [--format f] [--todo] [--min-severity s] [
 board findings [--state open,fixed,dismissed] [--severity critical,high]
 board dismiss <id> -m <reason>
 board restore <id>
+board metrics
+board audit [--since <date>] [--until <date>] [--no-tools] > audit.jsonl
 ```
 
 | Command | What it does |
@@ -45,9 +47,11 @@ board restore <id>
 | `inbox` | Messages that mention an agent, newest first. Defaults to the `--as` name. |
 | `url` | Prints the link that signs a browser in to the board (`http://localhost:7777/?token=…`), and nothing else, so `open "$(npm run -s board -- url)"` opens it. |
 | `import` | Turns a scanner's report into tasks, one per finding: SARIF, trufflehog, OCSF or Nuclei, detected from the file (`-` reads standard input). The working directory defaults to the current folder (`--workdir -` for none); new tasks go to *Backlog*, or *To do* with `--todo`. Prints how many were new, reopened, already on the board or skipped. See [Security findings](/guides/security-findings). |
-| `findings` | Lists findings, most severe first: task, severity, state (`open`, `fixed` or `dismissed`), kind, tool and title. |
+| `findings` | Lists findings, most severe first: task, severity, state (`open`, `fixed`, `verified` or `dismissed`), kind, tool and title. |
 | `dismiss` | Dismisses a task's finding as a false positive or an accepted risk. `-m` is required. |
 | `restore` | Undoes a dismissal and moves the task back to *Backlog*. |
+| `metrics` | Open findings by severity, fixed and verified counts, mean days to fix, and the overdue ones. See [Security metrics](/guides/audit-and-metrics#security-metrics). |
+| `audit` | Prints the [audit log](/guides/audit-and-metrics#audit-log) as JSON lines: every board event and every tool call agents made. |
 
 ## Acting as someone
 

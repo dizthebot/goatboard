@@ -8,6 +8,7 @@ import {
   type BoardEvent,
   duration,
   type Finding,
+  type FindingMetrics,
   type ImportResult,
   type InboxItem,
   type LogLine,
@@ -642,6 +643,12 @@ export default function App() {
               </button>
             </>
           )}
+          {view.kind === "activity" && (
+            <a className="btn ghost" href="/api/audit" download title={L.exportAuditTip}>
+              {Icon.pulse}
+              {L.exportAudit}
+            </a>
+          )}
           {view.kind === "security" && (
             <button type="button" className="btn ghost" onClick={() => setImporting(true)}>
               {Icon.shield}
@@ -665,6 +672,8 @@ export default function App() {
             </button>
           </div>
         )}
+
+        {view.kind === "security" && b.tasks.some((t) => t.finding_severity) && <SecurityStats tick={b.tick} onOpen={setOpenId} />}
 
         {view.kind === "activity" ? (
           <ActivityList events={b.events} onOpen={setOpenId} />
@@ -2940,6 +2949,40 @@ function FindingRows({ f, guard }: { f: Finding; guard: Guard }) {
         )}
       </dd>
     </>
+  );
+}
+
+/** The Security view's summary: what is open by severity, what is overdue, how fast fixes come. */
+function SecurityStats({ tick, onOpen }: { tick: number; onOpen: (id: number) => void }) {
+  const { t: L } = usePrefs();
+  const [m, setM] = useState<FindingMetrics | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: tick is the refetch trigger for live board events
+  useEffect(() => {
+    api
+      .metrics()
+      .then(setM)
+      .catch(() => {});
+  }, [tick]);
+  if (!m) return null;
+  return (
+    <div className="sec-stats">
+      <span className="sec-stat">
+        <b>{m.open_total}</b> {L.openFindings}
+      </span>
+      {SEVERITIES.filter((s) => m.open[s] > 0).map((s) => (
+        <span key={s} className={`pill sev ${s}`}>
+          {L.severity[s]} {m.open[s]}
+        </span>
+      ))}
+      <span className="grow" />
+      {m.overdue.length > 0 && (
+        <button type="button" className="pill retry" title={L.overdueTip} onClick={() => onOpen(m.overdue[0].task_id)}>
+          {L.overdueN(m.overdue.length)}
+        </button>
+      )}
+      <span className="muted">{L.fixedVerified(m.fixed, m.verified)}</span>
+      <span className="muted">· {L.meanFix(m.mean_days_to_fix)}</span>
+    </div>
   );
 }
 

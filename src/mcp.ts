@@ -4,7 +4,7 @@ import { z } from "zod";
 import { AGENTS_DIR, type AgentState, agentSummaries, loadAgents } from "./agents.ts";
 import type { Caller } from "./auth.ts";
 import * as board from "./db.ts";
-import { listFindings } from "./findings.ts";
+import { findingMetrics, listFindings } from "./findings.ts";
 import { approve } from "./gate.ts";
 import { requestMerge } from "./github.ts";
 
@@ -207,6 +207,16 @@ Never leave a task you claimed in in_progress when you stop.`,
     },
     // the fingerprint is the board's own business
     wrap((a: { state?: string; severity?: string }) => listFindings(a).map(({ fingerprint: _, ...f }) => f)),
+  );
+
+  s.registerTool(
+    "finding_metrics",
+    {
+      description:
+        "Where the board stands on security findings: open by severity, fixed, verified and dismissed counts, mean days to fix (overall and by severity), the overdue ones against the SLA (critical 7 days, high 30, medium 90, low 180), the oldest open one, and what was found and fixed in the last 30 days.",
+      inputSchema: {},
+    },
+    wrap(() => findingMetrics()),
   );
 
   s.registerTool(

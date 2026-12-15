@@ -103,6 +103,12 @@ secrets, CI, containers, infrastructure or dependencies needs two approvals from
 one by a security reviewer or by you. The board enforces it on every agent's approval and merge request; you are not
 held.
 
+## Audit log
+
+Every board action and every tool call an agent made can be exported as JSON lines, with credentials redacted: see
+[Audit log](/guides/audit-and-metrics#audit-log). The export holds your tasks' text and commands, so keep it where you
+keep other logs.
+
 ## Scanner reports
 
 [Security findings](/guides/security-findings) turn a scanner's report into tasks. A report quotes the scanned code,
