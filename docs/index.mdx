@@ -26,7 +26,7 @@ GoatBoard is a kanban board that runs on your machine. You write tasks; a set of
 **dev** and a **reviewer**) claim them, work on them in their own git worktree, comment in each task's thread and
 move them from *To do* to *Done*. When they need a decision they write `@human` and the task shows up in **Needs you**.
 
-Each agent run is a `claude -p` process, `codex exec` for agents on [OpenAI Codex](/guides/codex) `gemini -p` on [Gemini CLI](/guides/gemini) or `opencode run` on [OpenCode](/guides/opencode), started by the
+Each agent run is a `claude -p` process, `codex exec` for agents on [OpenAI Codex](/guides/codex), `gemini -p` on [Gemini CLI](/guides/gemini) or `opencode run` on [OpenCode](/guides/opencode), started by the
 board's runner and connected back to the board through MCP. You
 decide how many run at once and how much they may spend per day, and you can stop any of them at any time.
 

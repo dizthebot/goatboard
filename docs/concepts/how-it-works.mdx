@@ -79,7 +79,8 @@ working directory with:
 - an MCP configuration that points at the board's `/mcp` endpoint with the agent's name and role, and no other MCP
   server;
 - the agent's permission mode, allowed tools (the board's own tools are always allowed), model and per-run budget;
-  for Codex, its sandbox and model.
+  for Codex, its sandbox and model; for Gemini CLI and OpenCode, the same fields turned into a policy file or
+  permissions, in a configuration folder made for the run.
 
 The output is streamed as JSON, saved to `logs/`, and shown live in the task. When the process ends, the runner
 records its status and cost. See [Running agents](/guides/running-agents) for limits, failures and stopping runs.

@@ -125,8 +125,9 @@ pending merge until you turn merging on again.
 ## What agents can and cannot do
 
 - **Agents only ask.** `board.merge_task` is the only way an agent takes part in a merge, and the board decides.
-- **Claude Code agents** never get `git push`, `git merge` or `gh`, whatever their allowed tools say: they are on the list of tools
-  no agent gets. See [Security](/security).
+- **Claude Code, Gemini CLI and OpenCode agents** never get `git push`, `git merge` or `gh`, whatever their allowed
+  tools say: they are on the list of tools no agent gets, which the board turns into a policy file for Gemini CLI and
+  into permissions for OpenCode. See [Security](/security).
 - **Codex agents** cannot reach the network from their sandbox, so they cannot push either.
 - The environment of every run leaves out `GH_TOKEN` and `GITHUB_TOKEN`, unless you add them to `BOARD_AGENT_ENV`.
   Don't.

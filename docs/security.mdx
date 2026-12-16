@@ -74,7 +74,8 @@ A Claude Code run is `claude -p` with:
 - **A prompt that quotes, not obeys.** Each message of the task's thread is indented under its author in the prompt,
   so text in a comment cannot pass for another message, from you or from the board.
 
-No agent can run with `bypassPermissions` or, on Codex, `danger-full-access`. The agent editor checks every value
+No agent can run with `bypassPermissions`, on Codex with `danger-full-access`, on Gemini CLI in `yolo` mode, or on
+OpenCode with `--auto`. The agent editor checks every value
 before it writes an agent file, and the runner checks files edited by hand the same way when it loads them, skipping
 any that fail. Allowed tools must be tool names, so none can reach `claude` as a command-line flag.
 
