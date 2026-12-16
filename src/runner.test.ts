@@ -13,6 +13,8 @@ const dir = mkdtempSync(join(tmpdir(), "goatboard-test-"));
 process.env.BOARD_DB = join(dir, "board.db");
 const {
   agentEnv,
+  baseRef,
+  catchUp,
   codexCommand,
   geminiCommand,
   geminiHome,
@@ -515,5 +517,66 @@ describe("loadAgents", () => {
 
   test("a missing directory means no agents", () => {
     assert.deepEqual(loadAgents(join(dir, "nope")), []);
+  });
+});
+
+describe("task worktrees start from origin, not a stale local branch", () => {
+  const sh = (cwd: string, ...args: string[]) =>
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args], { cwd, encoding: "utf8" }).trim();
+  const setup = () => {
+    const root = mkdtempSync(join(tmpdir(), "goatboard-base-"));
+    const origin = join(root, "origin");
+    mkdirSync(origin);
+    sh(origin, "init", "-q", "-b", "main");
+    sh(origin, "commit", "-q", "--allow-empty", "-m", "one");
+    const clone = join(root, "clone");
+    sh(root, "clone", "-q", origin, clone);
+    // origin moves on; the clone's local main stays behind
+    sh(origin, "commit", "-q", "--allow-empty", "-m", "two");
+    return { root, origin, clone };
+  };
+
+  test("baseRef fetches and names origin's default branch", () => {
+    const { root, origin, clone } = setup();
+    try {
+      assert.equal(baseRef(clone), "origin/main");
+      assert.equal(sh(clone, "rev-parse", "origin/main"), sh(origin, "rev-parse", "HEAD"));
+      assert.notEqual(sh(clone, "rev-parse", "main"), sh(origin, "rev-parse", "HEAD"));
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("baseRef is null without an origin", () => {
+    const { root, origin } = setup();
+    try {
+      assert.equal(baseRef(origin), null);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("catchUp fast-forwards an untouched worktree, never one with work in it", () => {
+    const { root, origin, clone } = setup();
+    try {
+      const wt = join(root, "wt");
+      sh(clone, "worktree", "add", "-q", "-b", "board/task-1", wt);
+      assert.equal(baseRef(clone), "origin/main");
+      assert.equal(catchUp(wt, "origin/main"), true);
+      assert.equal(sh(wt, "rev-parse", "HEAD"), sh(origin, "rev-parse", "HEAD"));
+      assert.equal(catchUp(wt, "origin/main"), false, "already up to date");
+
+      sh(origin, "commit", "-q", "--allow-empty", "-m", "three");
+      baseRef(clone);
+      writeFileSync(join(wt, "wip.txt"), "x");
+      assert.equal(catchUp(wt, "origin/main"), false, "uncommitted changes");
+      sh(wt, "add", "wip.txt");
+      sh(wt, "commit", "-q", "-m", "work");
+      const mine = sh(wt, "rev-parse", "HEAD");
+      assert.equal(catchUp(wt, "origin/main"), false, "commits of its own");
+      assert.equal(sh(wt, "rev-parse", "HEAD"), mine);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });

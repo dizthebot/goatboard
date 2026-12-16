@@ -424,7 +424,12 @@ function prepareWorkdir(task: board.Task): string {
   if (real(abs) === real("/") || real(abs) === real(homedir())) throw new Error(`workdir may not be ${abs}: pick a project folder`);
   if (!isGit(abs)) return abs;
   const dir = join(WORKTREES, `${basename(abs)}-task-${root.id}`);
-  if (existsSync(dir)) return dir;
+  const base = baseRef(abs);
+  if (existsSync(dir)) {
+    // a run already working in it must not see its files change under it
+    if (base && !board.listRuns({ status: "running" }).some((r) => r.workdir === dir)) catchUp(dir, base);
+    return dir;
+  }
   mkdirSync(WORKTREES, { recursive: true });
   const branch = `board/task-${root.id}`;
   let branchExists = true;
@@ -433,8 +438,65 @@ function prepareWorkdir(task: board.Task): string {
   } catch {
     branchExists = false;
   }
-  git(["-C", abs, "worktree", "add", ...(branchExists ? [dir, branch] : ["-b", branch, dir])], { stdio: "pipe" });
+  git(["-C", abs, "worktree", "add", ...(branchExists ? [dir, branch] : ["--no-track", "-b", branch, dir, ...(base ? [base] : [])])], {
+    stdio: "pipe",
+  });
+  if (branchExists && base) catchUp(dir, base);
   return dir;
+}
+
+/**
+ * What a new task branch starts from: the remote's default branch as just fetched (origin/main), never the local
+ * checkout, which may be far behind. Null when the repository has no origin or its default branch cannot be found:
+ * the branch then starts from HEAD, as before. A failed fetch (offline) still uses origin's last known state.
+ */
+export function baseRef(repo: string): string | null {
+  const out = (args: string[]) => String(git(["-C", repo, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })).trim();
+  try {
+    out(["remote", "get-url", "origin"]);
+  } catch {
+    return null;
+  }
+  try {
+    git(["-C", repo, "fetch", "--quiet", "--no-tags", "origin"], { stdio: "ignore", timeout: 30_000 });
+  } catch {}
+  const head = () => {
+    try {
+      return out(["rev-parse", "--abbrev-ref", "origin/HEAD"]);
+    } catch {
+      return null;
+    }
+  };
+  if (head()) return head();
+  // a clone made with `git init` + `remote add` has no origin/HEAD: ask the remote once
+  try {
+    git(["-C", repo, "remote", "set-head", "origin", "--auto"], { stdio: "ignore", timeout: 30_000 });
+  } catch {}
+  if (head()) return head();
+  for (const b of ["origin/main", "origin/master"]) {
+    try {
+      out(["rev-parse", "--verify", "--quiet", `refs/remotes/${b}`]);
+      return b;
+    } catch {}
+  }
+  return null;
+}
+
+/**
+ * Brings a task worktree up to `base` when nobody has worked in it yet: the branch has no commits of its own and no
+ * uncommitted changes, so a fast-forward loses nothing. Agents cannot merge (DENIED_TOOLS), so the board does it.
+ */
+export function catchUp(dir: string, base: string): boolean {
+  const out = (args: string[]) => String(git(["-C", dir, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })).trim();
+  try {
+    if (out(["status", "--porcelain"])) return false;
+    if (out(["rev-parse", "HEAD"]) === out(["rev-parse", base])) return false;
+    git(["-C", dir, "merge-base", "--is-ancestor", "HEAD", base]);
+    git(["-C", dir, "merge", "--ff-only", "--quiet", base], { stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 // ---------- prompts ----------
