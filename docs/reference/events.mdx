@@ -50,4 +50,5 @@ An event looks like this:
 | `agent.updated` | An agent started or finished working, or was created, edited or deleted. | `status`, or `name` for editor changes. |
 | `settings.updated` | The runner's or the notifications' settings changed. | `key` and `value`. For `notifications`, the webhook only by its host, never its URL. |
 | `runner.budget_reached` | The runner did not start work because of the daily budget. At most once every 10 minutes. | `spent` and `budget`. |
-| `notification` | Something needs the person: see [Notifications](/guides/notifications). **Live only, never stored.** | `kind` (`needs_you`, `merge_approval`, `blocked`, `budget` or `test`), `task_id`, `title`, `actor`, `text`, `url` and `created_at`; `spent` and `budget` for `budget`. |
+| `runner.token_limit_reached` | The runner did not start a run on an engine because of its daily token limit. At most once every 10 minutes per engine. | `engine`, `used` and `limit`. |
+| `notification` | Something needs the person: see [Notifications](/guides/notifications). **Live only, never stored.** | `kind` (`needs_you`, `merge_approval`, `blocked`, `budget` or `test`), `task_id`, `title`, `actor`, `text`, `url` and `created_at`; `spent` and `budget` for `budget`, or `engine`, `used` and `limit` for a token limit. |

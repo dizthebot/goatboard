@@ -143,15 +143,16 @@ and `prompt` as a string. Invalid values answer `400` with the reason.
 
 | Method | Path | |
 |---|---|---|
-| `GET` | `/api/runner` | `enabled`, `concurrency`, `daily_budget_usd`, `pull_requests`, `security_gate`, `sensitive_paths`, `spent_today` and the `running` runs. |
-| `PATCH` | `/api/runner` | Change `enabled`, `concurrency` (rounded, and clamped to 1–32), `daily_budget_usd` (at least 0), `pull_requests` (`off`, `open`, `ask` or `auto`), `security_gate` (`true` or `false`) or `sensitive_paths` (a list of globs). |
+| `GET` | `/api/runner` | `enabled`, `concurrency`, `daily_budget_usd`, `pull_requests`, `security_gate`, `sensitive_paths`, `daily_token_limits`, `spent_today`, `tokens_today` (per engine, `{ in, out }`) and the `running` runs. |
+| `PATCH` | `/api/runner` | Change `enabled`, `concurrency` (rounded, and clamped to 1–32), `daily_budget_usd` (at least 0), `pull_requests` (`off`, `open`, `ask` or `auto`), `security_gate` (`true` or `false`), `sensitive_paths` (a list of globs) or `daily_token_limits` (`{ engine: tokens }`, from 0 to 10¹², merged into the current ones; `null` removes an engine's limit). Answers like `GET`. |
 | `POST` | `/api/runner/stop-all` | Pause the runner and stop every run. |
 | `GET` | `/api/runs` | Up to 200 runs, newest first. Query: `task` (id), `status`. |
 | `GET` | `/api/runs/:id/log` | The run's log as `{ kind, text }` lines; `kind` is `init`, `text`, `tool`, `result`, `error` or `stderr`. |
 | `POST` | `/api/runs/:id/kill` | Stop a run. `404` if it is not running. |
 
-A run has `id`, `task_id`, `agent`, `kind` (`work`, `review` or `mention`), `status` (`running`, `done`, `failed`,
-`killed` or `timeout`), `pid`, `workdir`, `log_path`, `session_id`, `cost_usd`, `exit_code`, `summary` (the first
+A run has `id`, `task_id`, `agent`, `engine`, `kind` (`work`, `review` or `mention`), `status` (`running`, `done`,
+`failed`, `killed` or `timeout`), `pid`, `workdir`, `log_path`, `session_id`, `cost_usd`, `tokens_in` and `tokens_out`
+(as its engine reported them, or `null`), `exit_code`, `summary` (the first
 2,000 characters of the final result, or the reason it could not start), `started_at` and `ended_at`.
 
 ## Notifications

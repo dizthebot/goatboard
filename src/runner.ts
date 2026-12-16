@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { chmodSync, createWriteStream, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
-import { AGENTS_DIR, type AgentConfig, loadAgents, sandboxFor, TOOL_PATTERN } from "./agents.ts";
+import { AGENTS_DIR, type AgentConfig, ENGINES, type Engine, loadAgents, sandboxFor, TOOL_PATTERN } from "./agents.ts";
 import { issueRunToken, revokeRunToken, TOKEN_FILE } from "./auth.ts";
 import * as board from "./db.ts";
 import { getFinding } from "./findings.ts";
@@ -165,6 +165,8 @@ export interface RunnerSettings {
   /** two keys (review and security review) for branches that change sensitive files (gate.ts) */
   security_gate: boolean;
   sensitive_paths: string[];
+  /** tokens (in and out) each engine may use a day; absent or null is no limit */
+  daily_token_limits: Partial<Record<Engine, number | null>>;
 }
 const DEFAULTS: RunnerSettings = {
   enabled: false,
@@ -173,7 +175,10 @@ const DEFAULTS: RunnerSettings = {
   pull_requests: "off",
   security_gate: false,
   sensitive_paths: DEFAULT_SENSITIVE_PATHS,
+  daily_token_limits: {},
 };
+/** A limit's ceiling: a typo of a few extra zeros is still a number, but not this one. */
+const MAX_TOKEN_LIMIT = 1e12;
 
 export const getSettings = (): RunnerSettings => ({ ...DEFAULTS, ...board.getSetting<Partial<RunnerSettings>>("runner", {}) });
 export const setSettings = (patch: Partial<RunnerSettings>) => {
@@ -188,6 +193,20 @@ export const setSettings = (patch: Partial<RunnerSettings>) => {
     const ok = Array.isArray(patch.sensitive_paths) && patch.sensitive_paths.every((p) => typeof p === "string" && p.length <= 200);
     if (!ok || patch.sensitive_paths.length > 200) throw new board.BoardError("sensitive_paths must be a list of at most 200 globs");
     patch.sensitive_paths = [...new Set(patch.sensitive_paths.map((p) => p.trim()).filter(Boolean))];
+  }
+  if (patch.daily_token_limits != null) {
+    const p = patch.daily_token_limits as Record<string, unknown>;
+    if (typeof p !== "object" || Array.isArray(p)) throw new board.BoardError("daily_token_limits must be an object of engine: tokens");
+    // merged into the current limits: one engine at a time, null removes its limit
+    const limits: Partial<Record<Engine, number | null>> = { ...getSettings().daily_token_limits };
+    for (const [engine, v] of Object.entries(p)) {
+      if (!ENGINES.includes(engine as Engine))
+        throw new board.BoardError(`daily_token_limits: unknown engine ${engine}, expected ${ENGINES.join(", ")}`);
+      if (v === null || v === "") delete limits[engine as Engine];
+      else if (typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= MAX_TOKEN_LIMIT) limits[engine as Engine] = Math.round(v);
+      else throw new board.BoardError(`daily_token_limits.${engine} must be a number of tokens from 0 to ${MAX_TOKEN_LIMIT}, or null for no limit`);
+    }
+    patch.daily_token_limits = limits;
   }
   const next = { ...getSettings(), ...patch };
   board.setSetting("runner", next);
@@ -205,6 +224,43 @@ const live = new Map<number, Live>();
 let agents: AgentConfig[] = [];
 let port = 7777;
 let lastBudgetWarn = 0;
+const lastTokenWarn = new Map<string, number>();
+
+/** The runner's state for the API: its settings, today's spend and tokens, and the runs in progress. */
+export const runnerState = () => ({ ...getSettings(), spent_today: board.spentToday(), tokens_today: board.tokensToday(), running: liveRuns() });
+
+/** An engine's limit, and what it used today, when it has reached it; null when it may go on. */
+export function tokenLimitReached(engine: string): { used: number; limit: number } | null {
+  const limit = getSettings().daily_token_limits[engine as Engine];
+  if (limit == null) return null;
+  const t = board.tokensToday()[engine];
+  const used = t ? t.in + t.out : 0;
+  return used >= limit ? { used, limit } : null;
+}
+
+/**
+ * The tokens a line of an engine's output reports: `add` for a model call or turn (OpenCode's step_finish, Codex's
+ * turn.completed), `set` for a run's total (Claude Code's and Gemini CLI's result). In counts the prompt with its
+ * cached part, out the answer with its reasoning.
+ */
+export function usageOf(engine: string, j: any): { mode: "add" | "set"; in: number; out: number } | null {
+  const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : 0);
+  if (engine === "claude" && j?.type === "result" && j.usage) {
+    const u = j.usage;
+    return { mode: "set", in: n(u.input_tokens) + n(u.cache_creation_input_tokens) + n(u.cache_read_input_tokens), out: n(u.output_tokens) };
+  }
+  // codex's input_tokens already include cached_input_tokens
+  if (engine === "codex" && j?.type === "turn.completed" && j.usage)
+    return { mode: "add", in: n(j.usage.input_tokens), out: n(j.usage.output_tokens) };
+  // gemini's input_tokens include the cached part too
+  if (engine === "gemini" && j?.type === "result" && "status" in j && j.stats)
+    return { mode: "set", in: n(j.stats.input_tokens), out: n(j.stats.output_tokens) };
+  if (engine === "opencode" && j?.type === "step_finish" && j.part?.tokens) {
+    const t = j.part.tokens;
+    return { mode: "add", in: n(t.input) + n(t.cache?.read) + n(t.cache?.write), out: n(t.output) + n(t.reasoning) };
+  }
+  return null;
+}
 
 export const getAgents = () => (agents = loadAgents(AGENTS_DIR));
 export const liveRuns = () => [...live.values()].map((l) => l.run);
@@ -1025,7 +1081,7 @@ function launch(agent: AgentConfig, taskId: number, kind: board.Run["kind"], wak
   const session_id = randomUUID();
   ensureLogDir();
   const log_path = join(LOG_DIR, `task-${taskId}-${agent.name}-${Date.now()}.jsonl`);
-  const run = board.createRun({ task_id: taskId, agent: agent.name, kind, workdir, log_path, session_id });
+  const run = board.createRun({ task_id: taskId, agent: agent.name, kind, workdir, log_path, session_id, engine: agent.engine });
   const token = issueRunToken({ agent: agent.name, role: agent.role, run_id: run.id });
   const mcpConfig = agent.engine === "claude" ? mcpConfigFor(run.id, token) : null;
 
@@ -1084,6 +1140,7 @@ function launch(agent: AgentConfig, taskId: number, kind: board.Run["kind"], wak
   let summary: string | null = null;
   let geminiText = "";
   let overBudget = false;
+  let tokens: { in: number; out: number } | null = null;
   proc.stdout!.on("data", (chunk: Buffer) => {
     out.write(chunk);
     buf += chunk.toString();
@@ -1094,6 +1151,20 @@ function launch(agent: AgentConfig, taskId: number, kind: board.Run["kind"], wak
       buf = buf.slice(i + 1);
       try {
         const j = JSON.parse(line);
+        const used = usageOf(agent.engine, j);
+        if (used) {
+          tokens = used.mode === "add" && tokens ? { in: tokens.in + used.in, out: tokens.out + used.out } : { in: used.in, out: used.out };
+          // stored as they come, so today's total (and the limit) sees a run in progress
+          board.updateRun(run.id, { tokens_in: tokens.in, tokens_out: tokens.out });
+          // opencode reports every model call: past the engine's daily limit, the board stops the run there
+          const over = agent.engine === "opencode" && !overBudget ? tokenLimitReached(agent.engine) : null;
+          if (over) {
+            overBudget = true;
+            summary = `stopped: opencode used ${over.used} tokens today, its daily limit is ${over.limit}`;
+            l.endReason = "failed";
+            stopRun(l);
+          }
+        }
         if (j?.type === "result") {
           cost = typeof j.total_cost_usd === "number" ? j.total_cost_usd : null;
           summary = String(j.result ?? j.subtype ?? "").slice(0, 2000);
@@ -1251,6 +1322,15 @@ export function tick() {
     for (const agent of agents) {
       if (live.size >= s.concurrency) break;
       if (!agent.enabled || busy(agent.name)) continue;
+      // an engine past its daily token limit starts nothing until tomorrow; the other engines go on
+      const over = tokenLimitReached(agent.engine);
+      if (over) {
+        if (Date.now() - (lastTokenWarn.get(agent.engine) ?? 0) > 10 * 60_000) {
+          lastTokenWarn.set(agent.engine, Date.now());
+          board.emit("runner.token_limit_reached", "system", null, { engine: agent.engine, used: over.used, limit: over.limit });
+        }
+        continue;
+      }
 
       // 1) someone mentioned this agent
       const w = board.nextWakeup(agent.name);

@@ -83,6 +83,11 @@ export interface Run {
   log_path: string | null;
   session_id: string | null;
   cost_usd: number | null;
+  /** the engine it ran on (claude, codex, gemini, opencode); null for runs from before it was recorded */
+  engine: string | null;
+  /** tokens in (prompt, cached included) and out (answers, reasoning included), as the engine reported them */
+  tokens_in: number | null;
+  tokens_out: number | null;
   exit_code: number | null;
   summary: string | null;
   started_at: number;
@@ -221,6 +226,10 @@ for (const c of ["merge_state TEXT", "merge_by TEXT", "merge_sha TEXT", "merge_a
 // gate_sha: the commit the keys were given for; review_sha: the commit a reviewer claimed for review
 for (const c of ["sensitive TEXT", "approved_by TEXT", "sec_approved_by TEXT", "gate_sha TEXT", "review_sha TEXT"])
   if (!cols.includes(c.split(" ")[0])) db.exec(`ALTER TABLE tasks ADD COLUMN ${c}`);
+// what each run used, for the daily token limits (runner.ts)
+const rcols = (db.prepare("PRAGMA table_info(runs)").all() as { name: string }[]).map((c) => c.name);
+for (const c of ["engine TEXT", "tokens_in INTEGER", "tokens_out INTEGER"])
+  if (!rcols.includes(c.split(" ")[0])) db.exec(`ALTER TABLE runs ADD COLUMN ${c}`);
 const fcols = (db.prepare("PRAGMA table_info(findings)").all() as { name: string }[]).map((c) => c.name);
 // where it was found, when its task was done, when a later scan no longer reported it (verified), when it went missing,
 // and what part of a tool's view it belongs to, such as a cloud account (see Parsed.scope in findings.ts)
@@ -740,15 +749,26 @@ export function listEvents(sinceId = 0, limit = 200): BoardEvent[] {
 
 // ---------- runs ----------
 
-export function createRun(r: { task_id: number; agent: string; kind: Run["kind"]; workdir: string; log_path: string; session_id: string }): Run {
+export function createRun(r: {
+  task_id: number;
+  agent: string;
+  kind: Run["kind"];
+  workdir: string;
+  log_path: string;
+  session_id: string;
+  engine?: string;
+}): Run {
   const run = db
-    .prepare("INSERT INTO runs (task_id, agent, kind, workdir, log_path, session_id, started_at) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING *")
-    .get(r.task_id, r.agent, r.kind, r.workdir, r.log_path, r.session_id, now()) as unknown as Run;
+    .prepare("INSERT INTO runs (task_id, agent, kind, workdir, log_path, session_id, engine, started_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING *")
+    .get(r.task_id, r.agent, r.kind, r.workdir, r.log_path, r.session_id, r.engine ?? null, now()) as unknown as Run;
   emit("run.started", r.agent, r.task_id, run);
   return run;
 }
 
-export function updateRun(id: number, patch: Partial<Pick<Run, "pid" | "status" | "cost_usd" | "exit_code" | "summary" | "session_id">>) {
+export function updateRun(
+  id: number,
+  patch: Partial<Pick<Run, "pid" | "status" | "cost_usd" | "exit_code" | "summary" | "session_id" | "tokens_in" | "tokens_out">>,
+) {
   const keys = Object.keys(patch) as (keyof typeof patch)[];
   if (!keys.length) return;
   const ending = patch.status && patch.status !== "running";
@@ -797,11 +817,26 @@ export function failOrphanRuns() {
   return rows;
 }
 
-export function spentToday(): number {
+const startOfToday = () => {
   const start = new Date();
   start.setHours(0, 0, 0, 0);
-  const r = db.prepare("SELECT COALESCE(SUM(cost_usd), 0) AS s FROM runs WHERE started_at >= ?").get(start.getTime()) as { s: number };
+  return start.getTime();
+};
+
+export function spentToday(): number {
+  const r = db.prepare("SELECT COALESCE(SUM(cost_usd), 0) AS s FROM runs WHERE started_at >= ?").get(startOfToday()) as { s: number };
   return r.s;
+}
+
+/** Tokens used today per engine, by runs started today (local time), as each engine reported them. */
+export function tokensToday(): Record<string, { in: number; out: number }> {
+  const rows = db
+    .prepare(
+      `SELECT engine, COALESCE(SUM(tokens_in), 0) AS i, COALESCE(SUM(tokens_out), 0) AS o FROM runs
+       WHERE started_at >= ? AND engine IS NOT NULL AND (tokens_in IS NOT NULL OR tokens_out IS NOT NULL) GROUP BY engine`,
+    )
+    .all(startOfToday()) as { engine: string; i: number; o: number }[];
+  return Object.fromEntries(rows.map((r) => [r.engine, { in: r.i, out: r.o }]));
 }
 
 // ---------- settings ----------

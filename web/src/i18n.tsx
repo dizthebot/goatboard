@@ -177,13 +177,15 @@ const es = {
   notifyBody: (n: BoardNotification) =>
     n.kind === "test"
       ? "Los avisos funcionan."
-      : n.kind === "budget"
-        ? `$${n.spent?.toFixed(2)} de $${n.budget?.toFixed(2)}: los agentes no empiezan nada más hoy.`
-        : n.kind === "needs_you"
-          ? `${n.actor} en #${n.task_id}: ${n.title ?? ""}`
-          : n.kind === "blocked"
-            ? `#${n.task_id} ${n.title ?? ""}: ${n.actor === "system" ? "se agotaron los intentos" : n.actor}`
-            : `#${n.task_id} ${n.title ?? ""}`,
+      : n.kind === "budget" && n.engine
+        ? `${n.engine} llegó a su límite de tokens (${n.used} de ${n.limit}): sus agentes no empiezan nada más hoy.`
+        : n.kind === "budget"
+          ? `$${n.spent?.toFixed(2)} de $${n.budget?.toFixed(2)}: los agentes no empiezan nada más hoy.`
+          : n.kind === "needs_you"
+            ? `${n.actor} en #${n.task_id}: ${n.title ?? ""}`
+            : n.kind === "blocked"
+              ? `#${n.task_id} ${n.title ?? ""}: ${n.actor === "system" ? "se agotaron los intentos" : n.actor}`
+              : `#${n.task_id} ${n.title ?? ""}`,
   gateLabel: "Doble llave",
   gateFiles: (files: string, more: number) => `Toca ${files}${more ? ` y ${more} más` : ""}`,
   gateKeys: (review: string | null, security: string | null) =>
@@ -316,6 +318,13 @@ const es = {
   themeLabel: "Tema",
   themeShort: { light: "Claro", system: "Sistema", dark: "Oscuro" } as Record<ThemePref, string>,
   dailyBudget: "Presupuesto diario",
+  tokenLimits: "Tokens al día",
+  tokenLimitsHint:
+    "Por motor, tokens de entrada y de salida como los cuenta cada CLI. Vacío es sin límite. Admite 500k o 2M. Codex y Gemini CLI solo dicen lo que usaron al acabar cada ejecución.",
+  noLimit: "sin límite",
+  tokensTitle: "Tokens usados hoy por motor, frente a su límite diario",
+  tokensShort: "tokens",
+  tokenLimitInvalid: "Escribe un número de tokens, como 500k o 2M, o déjalo vacío para no poner límite.",
   pullRequests: "Pull requests",
   prMode: { off: "No", open: "Abrir", ask: "Preguntar", auto: "Auto" } as Record<PrMode, string>,
   prModeHint: {
@@ -592,13 +601,15 @@ const en: Dict = {
   notifyBody: (n: BoardNotification) =>
     n.kind === "test"
       ? "Notifications work."
-      : n.kind === "budget"
-        ? `$${n.spent?.toFixed(2)} of $${n.budget?.toFixed(2)}: agents start nothing else today.`
-        : n.kind === "needs_you"
-          ? `${n.actor} on #${n.task_id}: ${n.title ?? ""}`
-          : n.kind === "blocked"
-            ? `#${n.task_id} ${n.title ?? ""}: ${n.actor === "system" ? "out of attempts" : n.actor}`
-            : `#${n.task_id} ${n.title ?? ""}`,
+      : n.kind === "budget" && n.engine
+        ? `${n.engine} reached its token limit (${n.used} of ${n.limit}): its agents start nothing else today.`
+        : n.kind === "budget"
+          ? `$${n.spent?.toFixed(2)} of $${n.budget?.toFixed(2)}: agents start nothing else today.`
+          : n.kind === "needs_you"
+            ? `${n.actor} on #${n.task_id}: ${n.title ?? ""}`
+            : n.kind === "blocked"
+              ? `#${n.task_id} ${n.title ?? ""}: ${n.actor === "system" ? "out of attempts" : n.actor}`
+              : `#${n.task_id} ${n.title ?? ""}`,
   gateLabel: "Two keys",
   gateFiles: (files, more) => `Changes ${files}${more ? ` and ${more} more` : ""}`,
   gateKeys: (review, security) =>
@@ -728,6 +739,13 @@ const en: Dict = {
   themeLabel: "Theme",
   themeShort: { light: "Light", system: "System", dark: "Dark" },
   dailyBudget: "Daily budget",
+  tokenLimits: "Tokens a day",
+  tokenLimitsHint:
+    "Per engine, tokens in and out as each CLI counts them. Empty is no limit. Takes 500k or 2M. Codex and Gemini CLI only report what they used when each run ends.",
+  noLimit: "no limit",
+  tokensTitle: "Tokens used today per engine, against its daily limit",
+  tokensShort: "tokens",
+  tokenLimitInvalid: "Enter a number of tokens, such as 500k or 2M, or leave it empty for no limit.",
   pullRequests: "Pull requests",
   prMode: { off: "Off", open: "Open", ask: "Ask me", auto: "Auto" },
   prModeHint: {

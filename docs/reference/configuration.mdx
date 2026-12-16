@@ -29,6 +29,7 @@ The runner's settings are stored in the database and changed from **Settings** i
 | `pull_requests` | `off` | `open` pushes a task's branch and opens its pull request when it reaches review; `ask` and `auto` also merge it when an agent allowed to merge asks, after your approval (`ask`) or as soon as its checks pass (`auto`). See [Pull requests](/guides/pull-requests). |
 | `security_gate` | `false` | Two keys (a review and a security review) for top-level tasks whose branch changes a sensitive file. See [Security gate](/guides/security-gate). |
 | `sensitive_paths` | a list of globs | What counts as sensitive for the gate: up to 200 globs, matched in lowercase. |
+| `daily_token_limits` | none | Tokens (in and out) each engine may use a day, such as `{ "codex": 2000000 }`. An engine that is absent has no limit. See [Daily token limits](/guides/running-agents#daily-token-limits). |
 
 [Notifications](/guides/notifications) are stored in the database too, as the `notifications` setting, and changed
 from **Settings** or with `PATCH /api/notifications`: which `kinds` to send (all four by default) and an optional

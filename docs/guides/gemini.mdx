@@ -40,6 +40,7 @@ summary, and counts as a failed attempt.
 | Role prompt | appended to the system prompt | placed at the start of the prompt |
 | Spend limit per run | `max_budget_usd` | not available |
 | Cost | reported, counts towards the daily budget | not reported, does not count |
+| Tokens | counted; a daily token limit can stop the engine | counted when each run ends; a daily token limit can stop the engine |
 
 ### Permissions
 
@@ -74,8 +75,11 @@ you allow can still read any file your user can: allow commands narrowly, or set
 ### Cost and budget
 
 Gemini CLI reports tokens, not money. Gemini runs have no cost on the board, do not count towards the daily budget,
-and have no per-run spend limit. The timeout, attempts and **Stop** work as for any agent. Keep an eye on usage in
-your Google account.
+and have no per-run spend limit. The board counts their tokens instead: set a
+[daily token limit](/guides/running-agents#daily-token-limits) for Gemini in **Settings**, and once Gemini's runs
+reach it, no new Gemini run starts that day. Gemini CLI reports tokens when a run ends, so a run that is going is not
+stopped. The timeout, attempts and **Stop** work as for any agent. Your Google account's own limits are still worth
+setting.
 
 ## The command a run uses
 

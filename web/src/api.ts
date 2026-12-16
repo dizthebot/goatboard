@@ -146,7 +146,7 @@ export interface AgentConfig {
   scope?: "all" | "findings";
   /** may hand the board a scanner's report about the task it works on (board.import_findings) */
   can_import_findings?: boolean;
-  engine: "claude" | "codex" | "gemini" | "opencode";
+  engine: Engine;
   model?: string;
   sandbox?: "read-only" | "workspace-write";
   permission_mode: "default" | "acceptEdits" | "plan";
@@ -168,6 +168,9 @@ export interface Run {
   pid: number | null;
   workdir: string | null;
   cost_usd: number | null;
+  engine: string | null;
+  tokens_in: number | null;
+  tokens_out: number | null;
   exit_code: number | null;
   summary: string | null;
   started_at: number;
@@ -177,6 +180,9 @@ export interface Run {
 /** What the board does on GitHub when a task reaches review. */
 export type PrMode = "off" | "open" | "ask" | "auto";
 
+export const ENGINES = ["claude", "codex", "gemini", "opencode"] as const;
+export type Engine = (typeof ENGINES)[number];
+
 export interface RunnerState {
   enabled: boolean;
   concurrency: number;
@@ -185,6 +191,10 @@ export interface RunnerState {
   security_gate: boolean;
   sensitive_paths: string[];
   spent_today: number;
+  /** tokens each engine may use a day; an engine that is absent has no limit */
+  daily_token_limits: Partial<Record<Engine, number>>;
+  /** tokens used today per engine, as each one reported them */
+  tokens_today: Partial<Record<Engine, { in: number; out: number }>>;
   running: Run[];
 }
 
@@ -254,6 +264,9 @@ export interface BoardNotification {
   created_at: number;
   spent?: number;
   budget?: number;
+  engine?: string;
+  used?: number;
+  limit?: number;
 }
 
 export interface NotifySettings {

@@ -9,6 +9,8 @@ import {
   type BoardNotification,
   type DiffFile,
   duration,
+  ENGINES,
+  type Engine,
   type Finding,
   type FindingMetrics,
   type ImportResult,
@@ -108,6 +110,7 @@ function useBoard() {
       "agent.updated",
       "settings.updated",
       "runner.budget_reached",
+      "runner.token_limit_reached",
     ])
       es.addEventListener(type, onEvent);
     const poll = window.setInterval(() => refresh().catch(() => {}), 15_000); // relative times, safety net
@@ -977,12 +980,67 @@ function RunnerCard({ r, guard }: { r: RunnerState; guard: Guard }) {
           <span style={{ width: `${pct}%` }} />
         </div>
       </div>
+      <EngineTokens r={r} />
 
       {r.running.length > 0 && (
         <button type="button" className="btn danger block" onClick={() => confirm(L.confirmStopAll(r.running.length)) && guard(api.stopAll())}>
           {Icon.stop} {L.stopAll}
         </button>
       )}
+    </div>
+  );
+}
+
+/** 1234 → 1.2k, 2000000 → 2M: tokens at a glance. */
+export function fmtTokens(n: number): string {
+  const short = (v: number, unit: string) => `${Number(v.toFixed(v < 10 ? 1 : 0))}${unit}`;
+  if (n >= 1e9) return short(n / 1e9, "B");
+  if (n >= 1e6) return short(n / 1e6, "M");
+  if (n >= 1e3) return short(n / 1e3, "k");
+  return String(Math.round(n));
+}
+
+/** "500k", "2M", "1.5m", "1000" → tokens; "" → null (no limit); anything else → undefined. */
+export function parseTokens(s: string): number | null | undefined {
+  const m = /^\s*(\d+(?:[.,]\d+)?)\s*([kmb])?\s*$/i.exec(s);
+  if (!s.trim()) return null;
+  if (!m) return undefined;
+  const mult = { k: 1e3, m: 1e6, b: 1e9 }[(m[2] ?? "").toLowerCase() as "k" | "m" | "b"] ?? 1;
+  return Math.round(Number(m[1].replace(",", ".")) * mult);
+}
+
+/** Today's tokens per engine in the runner card: the engines that used some, or have a limit. */
+function EngineTokens({ r }: { r: RunnerState }) {
+  const { t: L } = usePrefs();
+  const rows = ENGINES.filter((e) => r.tokens_today[e] || r.daily_token_limits[e] != null);
+  if (!rows.length) return null;
+  return (
+    <div className="engine-tokens" title={L.tokensTitle}>
+      {rows.map((e) => {
+        const t = r.tokens_today[e];
+        const used = t ? t.in + t.out : 0;
+        const limit = r.daily_token_limits[e];
+        const pct = limit != null ? Math.min(100, (used / Math.max(limit, 1)) * 100) : 0;
+        return (
+          <div key={e} className={`budget ${limit != null && used >= limit ? "over" : pct > 75 ? "warn" : ""}`}>
+            <div className="runner-row">
+              <span className="engine-name">
+                <span className="engine-logo">{ENGINE_ICONS[e]}</span>
+                {e}
+              </span>
+              <span className="money">
+                <b>{fmtTokens(used)}</b>
+                {limit != null ? ` ${L.of} ${fmtTokens(limit)}` : ` ${L.tokensShort}`}
+              </span>
+            </div>
+            {limit != null && (
+              <div className="meter">
+                <span style={{ width: `${pct}%` }} />
+              </div>
+            )}
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -1080,6 +1138,7 @@ function Settings({ r, guard }: { r: RunnerState | null; guard: Guard }) {
                   />
                 </span>
               </label>
+              <TokenLimits r={r} guard={guard} />
               <div className="set-section">GitHub</div>
               <div className="set-row stack" title={L.prModeTitle}>
                 <span>{L.pullRequests}</span>
@@ -1136,6 +1195,56 @@ function Settings({ r, guard }: { r: RunnerState | null; guard: Guard }) {
         </div>
       )}
     </div>
+  );
+}
+
+/** A daily token limit per engine: empty is none. */
+function TokenLimits({ r, guard }: { r: RunnerState; guard: Guard }) {
+  const { t: L } = usePrefs();
+  const [bad, setBad] = useState<Engine | null>(null);
+  const save = (e: Engine, input: HTMLInputElement) => {
+    const v = parseTokens(input.value);
+    if (v === undefined) {
+      setBad(e);
+      return;
+    }
+    setBad(null);
+    if (v === (r.daily_token_limits[e] ?? null)) {
+      input.value = v == null ? "" : fmtTokens(v);
+      return;
+    }
+    guard(api.setRunner({ daily_token_limits: { [e]: v } as RunnerState["daily_token_limits"] }));
+  };
+  return (
+    <>
+      <div className="set-row stack token-limits" title={L.tokenLimitsHint}>
+        <span>{L.tokenLimits}</span>
+        <div className="token-grid">
+          {ENGINES.map((e) => {
+            const limit = r.daily_token_limits[e];
+            return (
+              <label key={e} className={`token-limit ${bad === e ? "bad" : ""}`}>
+                <span className="engine-name">
+                  <span className="engine-logo">{ENGINE_ICONS[e]}</span>
+                  {e}
+                </span>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  placeholder={L.noLimit}
+                  defaultValue={limit == null ? "" : fmtTokens(limit)}
+                  key={`${e}-${limit ?? ""}`}
+                  aria-invalid={bad === e}
+                  onBlur={(ev) => save(e, ev.currentTarget)}
+                  onKeyDown={(ev) => ev.key === "Enter" && ev.currentTarget.blur()}
+                />
+              </label>
+            );
+          })}
+        </div>
+      </div>
+      <div className="set-hint">{bad ? L.tokenLimitInvalid : L.tokenLimitsHint}</div>
+    </>
   );
 }
 
@@ -2080,6 +2189,11 @@ function RunView({ run, live, logTick, guard }: { run: Run; live?: LogLine[]; lo
         </span>
         <span className="grow" />
         <span className="muted">{duration(run.started_at, run.ended_at)}</span>
+        {(run.tokens_in != null || run.tokens_out != null) && (
+          <span className="tokens" title={`${run.tokens_in ?? 0} in · ${run.tokens_out ?? 0} out`}>
+            {fmtTokens((run.tokens_in ?? 0) + (run.tokens_out ?? 0))} {L.tokensShort}
+          </span>
+        )}
         {run.cost_usd != null && <span className="cost">${run.cost_usd.toFixed(3)}</span>}
       </button>
       {isRunning && (

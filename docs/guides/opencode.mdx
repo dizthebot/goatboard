@@ -75,6 +75,10 @@ towards the daily budget. OpenCode has no spend limit of its own, so the board s
 agent's `max_budget_usd`; the run fails with `stopped: spent $…, over this agent's limit` in its summary. The cost
 comes from OpenCode's price list for the model: a local model, or one it has no prices for, costs nothing.
 
+OpenCode also reports the tokens of every model call, so a [daily token limit](/guides/running-agents#daily-token-limits)
+for OpenCode works even for models without prices: once OpenCode's runs reach it, the board stops the run in progress
+and starts no new one that day.
+
 ## The command a run uses
 
 ```bash

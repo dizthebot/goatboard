@@ -245,7 +245,7 @@ app.delete("/api/agents/:name", (c) => {
 });
 
 // ---------- runner ----------
-app.get("/api/runner", (c) => c.json({ ...runner.getSettings(), spent_today: board.spentToday(), running: runner.liveRuns() }));
+app.get("/api/runner", (c) => c.json(runner.runnerState()));
 app.patch("/api/runner", async (c) => {
   const patch = await c.req.json<any>();
   const next = runner.setSettings({
@@ -256,8 +256,9 @@ app.patch("/api/runner", async (c) => {
     ...(patch.pull_requests != null && { pull_requests: patch.pull_requests }),
     ...(patch.security_gate != null && { security_gate: patch.security_gate }),
     ...(patch.sensitive_paths != null && { sensitive_paths: patch.sensitive_paths }),
+    ...(patch.daily_token_limits != null && { daily_token_limits: patch.daily_token_limits }),
   });
-  return c.json(next);
+  return c.json({ ...runner.runnerState(), ...next });
 });
 // ---------- notifications ----------
 app.get("/api/notifications", (c) => c.json(notify.getNotifySettings()));

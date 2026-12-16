@@ -26,9 +26,13 @@ export interface Notification {
   /** the task on the board, or the board */
   url: string;
   created_at: number;
-  /** for budget notifications */
+  /** for budget notifications: the money spent and the daily budget */
   spent?: number;
   budget?: number;
+  /** for budget notifications about an engine's daily token limit */
+  engine?: string;
+  used?: number;
+  limit?: number;
 }
 
 interface Stored {
@@ -164,6 +168,21 @@ export function classify(ev: board.BoardEvent): Notification | null {
       text: `The daily budget is spent ($${spent.toFixed(2)} of $${budget.toFixed(2)}): agents start no new runs today.`,
     };
   }
+  // an engine reached its daily token limit: its agents start nothing else today
+  if (ev.type === "runner.token_limit_reached") {
+    const used = Number(p.used) || 0;
+    const limit = Number(p.limit) || 0;
+    const engine = clean(String(p.engine ?? ""), 40);
+    return {
+      ...base,
+      kind: "budget",
+      title: null,
+      engine,
+      used,
+      limit,
+      text: `${engine} reached its daily token limit (${used} of ${limit}): its agents start no new runs today.`,
+    };
+  }
   return null;
 }
 
@@ -223,7 +242,7 @@ function onEvent(ev: board.BoardEvent) {
   if (ev.type === "notification") return;
   const n = classify(ev);
   if (!n || n.kind === "test" || !stored().kinds[n.kind]) return;
-  const key = `${n.kind}:${n.task_id ?? ""}`;
+  const key = `${n.kind}:${n.task_id ?? n.engine ?? ""}`;
   const prev = recent.get(key);
   if (prev && n.created_at - prev < REPEAT_MS) return;
   // asking for a merge also mentions @human in the thread: one notification for it, not two

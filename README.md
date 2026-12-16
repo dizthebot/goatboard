@@ -45,8 +45,9 @@ spending without limit or waiting silently for an answer, is not. GoatBoard give
   once CI passes.
 - **Scanner findings become work.** Import a report from your scanners and each finding becomes a task for the
   agents, and the next scan verifies the fix. See [For security work](#for-security-work).
-- **You stay in control.** Agents start paused. You set how many run at once and a daily budget, each agent has
-  per-run limits, and any run can be stopped. When an agent needs you, a merge waits for your yes or the budget runs
+- **You stay in control.** Agents start paused. You set how many run at once, a daily budget and a daily token limit
+  per engine (for Codex and Gemini CLI, which report tokens, not cost), each agent has per-run limits, and any run can
+  be stopped. When an agent needs you, a merge waits for your yes or the budget runs
   out, the board tells you: a desktop notification, or a message in Slack, Discord or any webhook.
 - **Everything is live and local.** One Node process, a SQLite file and a web UI on `localhost`, in English or Spanish,
   light or dark.

@@ -19,7 +19,7 @@ Turn notifications on in **Settings → Notifications**.
 | **An agent needs you** | An agent (or the board) mentions `@human` in a task's thread: the task is now in **Needs you**. |
 | **A merge waits for your approval** | With pull requests set to **Ask me**, a reviewer asks to merge a task's branch. See [Pull requests](/guides/pull-requests). |
 | **A task is given up on** | A task's last attempt failed and the board moved it to **Blocked**. |
-| **The daily budget is spent** | The runner did not start a run because today's spend reached the [daily budget](/guides/running-agents). |
+| **The daily budget is spent** | The runner did not start a run because today's spend reached the [daily budget](/guides/running-agents), or an engine reached its [daily token limit](/guides/running-agents#daily-token-limits). |
 
 All four are on by default; uncheck the ones you don't want. They apply to the browser and to the webhook alike.
 
@@ -66,7 +66,7 @@ Paste the URL under **Webhook** and **Save**, then **Send a test**. The board re
 ```
 
 `kind` is `needs_you`, `merge_approval`, `blocked`, `budget` or `test`; budget notifications also carry `spent` and
-`budget`. `created_at` is in milliseconds. The links point at `localhost`: they open the board on the machine that runs
+`budget`, or, for a token limit, `engine`, `used` and `limit`. `created_at` is in milliseconds. The links point at `localhost`: they open the board on the machine that runs
 it.
 
 Under the URL, **Settings** shows how the last delivery went: an error from the receiving end (such as `HTTP 404`)
