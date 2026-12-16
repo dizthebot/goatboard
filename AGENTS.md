@@ -42,6 +42,7 @@ src/
 ├── audit.ts       # Audit log export (JSONL), redacted
 ├── notify.ts      # Notifications: what needs the person, live `notification` events, the webhook
 ├── gitlab.ts      # GitLab merge requests through glab api, for github.ts; GitLab CI files
+├── remote.ts      # ssh:// workdirs: BOARD_SSH_HOSTS, the board's clone of each (.mirrors/)
 ├── diff.ts        # A task's changes for the panel: the branch's diff, with the board's own safe git
 ├── cli.ts         # `board` CLI over the REST API
 └── *.test.ts      # Tests next to the code
@@ -76,6 +77,9 @@ make test
 - Scanner reports (`findings.ts`) are untrusted: never store a secret (only an
   HMAC of it), drop snippets, requests and responses, and pass every text
   through `clean()`. Findings become tasks through `createTask`, nothing else.
+- `ssh://` workdirs reach only hosts in `BOARD_SSH_HOSTS`, with `ssh` in batch
+  mode, and only through remote.ts (parsed and rebuilt, never passed raw). The
+  board never runs commands on those hosts: it clones, fetches and pushes.
 - The notification webhook URL is a credential: never return it whole, never
   put it in an event (`setSetting`'s `shown`), and send a webhook nothing but
   the kind, the task's id and `clean()`ed title, the actor and a link.

@@ -2,6 +2,7 @@ import { createHmac, randomBytes } from "node:crypto";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
 import * as board from "./db.ts";
+import { isRemote } from "./remote.ts";
 
 /**
  * Security findings: a scanner's report becomes tasks, one per finding, deduplicated by a fingerprint so that importing
@@ -492,7 +493,8 @@ export function importFindings(opts: ImportOptions, actor = "human"): ImportResu
   if (!Number.isInteger(limit) || limit < 0) throw new board.BoardError("limit must be a whole number");
   // one folder, one spelling: ~/code/shop and /Users/me/code/shop are the same findings
   const given = opts.workdir?.trim();
-  const workdir = given ? resolve(given.replace(/^~(?=$|\/)/, homedir())) : null;
+  // an ssh:// workdir is a repository on a server: its URL is its name
+  const workdir = given ? (isRemote(given) ? given : resolve(given.replace(/^~(?=$|\/)/, homedir()))) : null;
   // a clean trufflehog or Nuclei scan writes nothing at all
   const empty = !opts.report.trim();
   if (empty && opts.format !== "trufflehog" && opts.format !== "nuclei")

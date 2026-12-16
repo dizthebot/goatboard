@@ -49,6 +49,7 @@
           "guides/pull-requests",
           "guides/notifications",
           "guides/remote-access",
+          "guides/remote-servers",
           "guides/security-findings",
           "guides/security-gate",
           "guides/audit-and-metrics",

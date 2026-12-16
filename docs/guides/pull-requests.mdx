@@ -153,6 +153,9 @@ with the same rules. The board reads the URL `origin` is configured with:
 | a host listed in `BOARD_GITLAB_HOSTS` (comma-separated), for a self-hosted GitLab under another name | GitLab |
 | anything else, including `github.com` | GitHub |
 
+A task on a [repository on a server](/guides/remote-servers) (an `ssh://` working directory) has no forge: the board
+pushes its branch to the server and you merge it there.
+
 Every call goes through `glab api --hostname <host>`, against the project path in the URL (`group/subgroup/app`),
 with the token `glab auth login` stored or `GITLAB_TOKEN` from the board's environment. What changes:
 

@@ -5,6 +5,7 @@ import { basename, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import * as board from "./db.ts";
 import { CI_FILES, ciIncludes, gitlabForge, isGitlabHost, parseRemote } from "./gitlab.ts";
+import { isMirror, localPath } from "./remote.ts";
 
 /**
  * Pull requests (merge requests on GitLab) for the board's branches. Agents never push or call GitHub or GitLab
@@ -76,13 +77,22 @@ export function rootOf(taskId: number): board.Task {
 /** The folder of a top-level task's worktree (see the runner's prepareWorkdir). */
 export function worktreeOf(root: Pick<board.Task, "id" | "workdir">): string | null {
   if (!root.workdir) return null;
-  return join(WORKTREES, `${basename(resolve(root.workdir.replace(/^~(?=\/|$)/, homedir())))}-task-${root.id}`);
+  try {
+    return join(WORKTREES, `${basename(localPath(root.workdir))}-task-${root.id}`);
+  } catch {
+    return null; // an ssh:// workdir the board may not use has no worktree
+  }
 }
 
 /** The repository a tree works in, or null when it has none (no working directory, or not a git repository). */
 export async function repoOf(root: board.Task): Promise<string | null> {
   if (!root.workdir) return null;
-  const dir = resolve(root.workdir.replace(/^~(?=\/|$)/, homedir()));
+  let dir: string;
+  try {
+    dir = localPath(root.workdir); // a repository on a server: its clone here
+  } catch {
+    return null;
+  }
   if (!existsSync(dir)) return null;
   try {
     return (await git(dir, ["rev-parse", "--show-toplevel"])) || null;
@@ -95,7 +105,41 @@ export async function repoOf(root: board.Task): Promise<string | null> {
 export const baseBranch = (repo: string) => gh(repo, ["repo", "view", "--json", "defaultBranchRef", "--jq", ".defaultBranchRef.name"]);
 
 /** What the board does on a forge, the same on GitHub (gh) and GitLab (glab api). */
-export type Forge = ReturnType<typeof githubForge> | ReturnType<typeof gitlabForge>;
+export type Forge = ReturnType<typeof githubForge> | ReturnType<typeof gitlabForge> | ReturnType<typeof serverForge>;
+
+const NO_MERGE = "merging needs a repository on GitHub or GitLab: this one is on a server over SSH, so merge its branch there";
+
+/**
+ * A repository on a server over SSH (remote.ts): no pull requests, no checks and no merges. The board pushes the
+ * task's branch to it, and the person merges it there.
+ */
+function serverForge(url: string) {
+  const refuse = async (): Promise<never> => {
+    throw new board.BoardError(NO_MERGE, 409);
+  };
+  return {
+    name: "server" as const,
+    noun: "branch",
+    url,
+    /** the server's default branch, as the clone last saw it */
+    async baseBranch(repo: string) {
+      await git(repo, ["remote", "set-head", "origin", "--auto"]).catch(() => {});
+      const head = await git(repo, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]).catch(() => "");
+      if (head) return head.replace(/^origin\//, "");
+      for (const b of ["main", "master"])
+        if (await git(repo, ["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${b}`]).catch(() => "")) return b;
+      throw new Error("the server's default branch is unknown");
+    },
+    find: async (_repo: string, _branch: string, _base: string): Promise<Pr | null> => null,
+    create: refuse as (repo: string, branch: string, base: string, title: string, body: string) => Promise<Pr>,
+    view: refuse as (
+      repo: string,
+      n: number,
+    ) => Promise<{ head: string; state: "open" | "merged" | "closed"; conflict: boolean; unknown: boolean; blocked?: string }>,
+    checks: refuse as (repo: string, n: number, sha: string, hasCi: boolean) => Promise<{ name: string; bucket: string }[]>,
+    merge: refuse as (repo: string, n: number, sha: string) => Promise<void>,
+  };
+}
 
 function githubForge() {
   return {
@@ -135,6 +179,7 @@ function githubForge() {
  */
 export async function forgeOf(repo: string): Promise<Forge> {
   const url = await git(repo, ["config", "--get", "remote.origin.url"]).catch(() => "");
+  if (isMirror(repo)) return serverForge(url);
   const remote = parseRemote(url);
   if (remote && isGitlabHost(remote.host)) return gitlabForge(cmd, remote);
   return githubForge();
@@ -233,8 +278,14 @@ async function sync(rootId: number): Promise<Pr | null> {
       );
       return null;
     }
+    const pushedBefore = await git(repo, ["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${branch}`]).catch(() => "");
     // never forced: a push that would rewrite the remote branch is refused by git
     await git(repo, ["push", "--quiet", "origin", `${sha}:refs/heads/${branch}`]);
+    if (forge.name === "server") {
+      // no pull request on a plain server: the branch is there for the person to merge
+      if (!pushedBefore) say(`Pushed ${branch} to ${forge.url}: merge it on the server when you are happy with it.`);
+      return null;
+    }
     const existing = await forge.find(repo, branch, base);
     if (existing) {
       if (existing.url !== root.pr_url) board.setPrUrl(rootId, existing.url);
@@ -301,6 +352,7 @@ export async function requestMerge(taskId: number, agent: string, opts: { truste
   if (open.length) throw new board.BoardError(`subtasks not done yet: ${open.map((id) => `#${id}`).join(", ")}`, 409);
   const repo = await repoOf(t);
   if (!repo) throw new board.BoardError(`task ${taskId} is not on a git repository`);
+  if (isMirror(repo)) throw new board.BoardError(`${NO_MERGE}; a reviewer approves by setting the task to done`, 409);
   const branch = branchOf(taskId);
   let sha: string;
   try {

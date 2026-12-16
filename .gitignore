@@ -3,6 +3,7 @@ web/node_modules/
 web/dist/
 board.db*
 .worktrees/
+.mirrors/
 workspaces/
 logs/
 board.token

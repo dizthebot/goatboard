@@ -604,7 +604,8 @@ export function claimTask(agent: string, opts: ClaimOpts = {}): Task | null {
 }
 
 /** Give up a claim without finishing: back to the status it was claimed from. */
-export function releaseTask(taskId: number, agent: string, note: string, opts: { countAttempt?: boolean; maxAttempts?: number } = {}) {
+/** Gives a claimed task back. `note` goes in its thread; null says nothing (a wait that was already announced). */
+export function releaseTask(taskId: number, agent: string, note: string | null, opts: { countAttempt?: boolean; maxAttempts?: number } = {}) {
   const t = getTaskRow(taskId);
   if (!t || t.claimed_by !== agent) return;
   const attempts = t.attempts + (opts.countAttempt ? 1 : 0);
@@ -617,11 +618,12 @@ export function releaseTask(taskId: number, agent: string, note: string, opts: {
       now(),
       taskId,
     );
-    db.prepare("INSERT INTO messages (task_id, author, kind, body, created_at) VALUES (?, 'system', 'system', ?, ?)").run(
-      taskId,
-      `${note} → ${back}${giveUp ? ` (gave up after ${attempts} attempts)` : ""}`,
-      now(),
-    );
+    if (note !== null)
+      db.prepare("INSERT INTO messages (task_id, author, kind, body, created_at) VALUES (?, 'system', 'system', ?, ?)").run(
+        taskId,
+        `${note} → ${back}${giveUp ? ` (gave up after ${attempts} attempts)` : ""}`,
+        now(),
+      );
   });
   touchAgent(agent, { status: "idle", current_task: null });
   emit("task.released", "system", taskId, { agent, status: back, gave_up: giveUp });

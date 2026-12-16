@@ -19,6 +19,11 @@ parent and all its subtasks, and their reviews, work in the same place.
     Agents never push or merge. When the task is done, review the branch and merge it yourself, then remove the
     worktree with `git worktree remove` (or `make clean` followed by `git worktree prune` in the repository).
   </Tab>
+  <Tab title="A repository on a server">
+    A working directory like `ssh://build.example.com/srv/git/shop.git` is a repository on another machine. The board
+    clones it the first time, works on that clone exactly as on a local repository, and can push `board/task-N` back
+    to the server. The host must be in `BOARD_SSH_HOSTS`. See [Remote servers](/guides/remote-servers).
+  </Tab>
   <Tab title="A plain folder">
     If the directory exists but is not inside a git repository, agents work in it directly. Changes are made in place
     and there is no branch to review, so use this only for folders you can afford to have edited.
@@ -32,7 +37,7 @@ parent and all its subtasks, and their reviews, work in the same place.
 A leading `~` in the path is expanded to your home directory. If the directory does not exist, the run cannot start:
 the task is released with a note in the thread and moves to *Blocked*.
 
-On a repository with a GitHub `origin`, the board can push `board/task-N` and open its pull request when the task
+On a repository with a GitHub or GitLab `origin`, the board can push `board/task-N` and open its pull request when the task
 reaches review. It is off by default; see [Pull requests](/guides/pull-requests).
 
 Agents are told to modify files only inside their working directory. That instruction is part of the prompt, not a

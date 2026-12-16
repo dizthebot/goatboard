@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { AGENTS_DIR, loadAgents } from "./agents.ts";
 import * as board from "./db.ts";
+import { localPath } from "./remote.ts";
 
 /**
  * The security gate: two keys for sensitive changes. When it is on, a top-level task whose branch changes a sensitive
@@ -127,7 +128,12 @@ export function sensitiveFiles(files: string[], globs: string[]): string[] {
 /** A top-level task's repository, if its working directory is in one. */
 function repoDir(root: board.Task): string | null {
   if (!root.workdir) return null;
-  const dir = resolve(root.workdir.replace(/^~(?=\/|$)/, homedir()));
+  let dir: string;
+  try {
+    dir = localPath(root.workdir); // a repository on a server: its clone here
+  } catch {
+    return null;
+  }
   return existsSync(dir) ? dir : null;
 }
 

@@ -139,6 +139,10 @@ its merge request on GitLab, with your `glab` login:
   those yourself after reading them.
 - **Exactly the commit it checked.** The board settles the branch's commit once, checks what it changes, and pushes
   that commit, whatever lands on the branch meanwhile.
+- **Only allowed servers.** A task on a repository on a server (an `ssh://` working directory) makes the board connect
+  only to a host listed in `BOARD_SSH_HOSTS`, with your `ssh` in batch mode (no prompts), and only to clone, fetch
+  and push that task's branch. Agents can create tasks, so the list is what keeps a task from pointing the board at
+  any machine your keys open. See [Remote servers](/guides/remote-servers).
 - **Only its own pull request.** A pull or merge request from a fork with the same branch name is never taken for the
   board's.
 - **Your credentials stay with the board.** Runs do not get `GH_TOKEN`, `GITHUB_TOKEN` or `GITLAB_TOKEN`, and no agent

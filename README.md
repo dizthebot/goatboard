@@ -40,7 +40,8 @@ spending without limit or waiting silently for an answer, is not. GoatBoard give
   a merge waits for your yes, exactly the commit that was reviewed.
 - **They talk in threads.** Every task has a conversation. `@dev` wakes an agent up to answer; when an agent needs a
   decision it writes `@human` and the task lands in **Needs you**.
-- **Each task gets its own git worktree** and `board/task-N` branch. Agents never push. If you want, the board opens a
+- **Each task gets its own git worktree** and `board/task-N` branch, on a repository here or on a server over SSH
+  ([Remote servers](https://goatboard.mintlify.site/guides/remote-servers)). Agents never push. If you want, the board opens a
   pull request on GitHub, or a merge request on GitLab, when the task reaches review, and merges it when a reviewer
   agent approves it, after you say yes or once CI passes.
 - **Scanner findings become work.** Import a report from your scanners and each finding becomes a task for the

@@ -1,0 +1,121 @@
+---
+title: "Remote servers"
+description: "Work on repositories that live on a server over SSH, or run GoatBoard and its agents on the server itself."
+---
+
+There are two ways to bring a server into the board, depending on where the agents should run:
+
+| You want | Do this |
+|---|---|
+| Agents on **your machine**, working on a repository that lives on a server | Give the task an [`ssh://` working directory](#repositories-on-a-server). |
+| Agents **on the server**, with its toolchain, data and resources | [Run GoatBoard on the server](#goatboard-on-a-server), and open it from your machine. |
+
+## Repositories on a server
+
+A task's working directory can be a repository on another machine, reached over SSH:
+
+```text
+ssh://deploy@build.example.com/srv/git/shop.git
+ssh://build.example.com:2222/home/me/code/shop
+```
+
+The board clones it the first time a run needs it, and works on that clone as on any local repository: a worktree and
+a `board/task-N` branch per top-level task, with the [guard](/security), the [diff](/guides/the-board#changes) and the
+[security gate](/guides/security-gate) as usual. What goes back to the server is the task's branch, never anything else.
+
+<Steps>
+  <Step title="Allow the host">
+    The board only connects to hosts you list, because agents can create tasks too, and a task must not make the board
+    connect to any machine your keys open:
+    ```bash
+    BOARD_SSH_HOSTS=build.example.com npm start
+    ```
+    `BOARD_SSH_HOSTS` is a comma-separated list of host names, exactly as they appear in the URLs.
+  </Step>
+  <Step title="Make sure SSH works without a prompt">
+    The board uses your own `ssh`, keys, agent and `~/.ssh/config`, but never asks for anything: no passwords, no
+    passphrases and no unknown host keys (`BatchMode=yes`). Check it once from a terminal:
+    ```bash
+    ssh build.example.com true && git ls-remote ssh://build.example.com/srv/git/shop.git HEAD
+    ```
+  </Step>
+  <Step title="Create a task on it">
+    Use the URL as the task's working directory. The first run waits while the board clones the repository, in the
+    background: the task says so once in its thread, goes back to its column without losing an attempt, and starts as
+    soon as the clone is there. A clone that fails is reported in the thread and the task is *Blocked*; move it back
+    to *To do* to try again.
+  </Step>
+</Steps>
+
+The URL must be `ssh://[user@]host[:port]/absolute/path`. The scp-like `host:path` form is not accepted, and neither
+is anything with `..` in its path or a host that starts with `-`.
+
+### The clone
+
+The clones live in `.mirrors/<host>[-port]/<path>` inside GoatBoard's folder (or `BOARD_MIRRORS_DIR`), one per
+repository, shared by every task on it. Each run fetches the server's default branch first, so new branches start from
+what is on the server now. Your own copies of the repository, here or on the server, are never touched.
+
+### Getting the work back
+
+Branches go back to the server with [Pull requests](/guides/pull-requests) set to anything but **Off**: when a task
+reaches *Review*, the board pushes `board/task-N` to the repository on the server, never forced, and never a branch
+that changes CI files. It says so once in the thread. There is no pull request to open on a plain server, so:
+
+- **Open** pushes the branch, and you merge it on the server.
+- **Ask me** and **Auto** push it too, but the board does not merge: `board.merge_task` is refused, and a reviewer
+  approves by setting the task to *Done*.
+
+With **Off**, the branch stays in the board's clone: review it in the task's [Changes](/guides/the-board#changes) and
+push it yourself from `.mirrors/…`.
+
+<Warning>
+  Pushing to a server runs whatever the repository's hooks do on a push. If a push to the repository deploys
+  (a `post-receive` hook that checks out any branch, for example), point the board at a repository that does not, or
+  keep **Pull requests** off.
+</Warning>
+
+A repository whose `origin` is on GitHub or GitLab gets pull requests there: give the task a clone of it on your
+machine instead.
+
+## GoatBoard on a server
+
+To have the agents run on the server, with its compilers, databases, data and GPUs, run GoatBoard there and use it
+from your machine. Everything works as on a laptop, with working directories on the server's disk.
+
+<Steps>
+  <Step title="Install it on the server">
+    Follow the [quickstart](/quickstart) on the server, as the user the agents should run as. Node.js 24 or later, git,
+    and the CLI of each engine you use, signed in as that user.
+  </Step>
+  <Step title="Keep it running">
+    For example, with a systemd user service in `~/.config/systemd/user/goatboard.service`:
+    ```ini
+    [Unit]
+    Description=GoatBoard
+
+    [Service]
+    WorkingDirectory=%h/goatboard
+    ExecStart=/usr/bin/npm start
+    Restart=on-failure
+
+    [Install]
+    WantedBy=default.target
+    ```
+    ```bash
+    systemctl --user enable --now goatboard
+    loginctl enable-linger "$USER"   # keep it running when you log out
+    ```
+  </Step>
+  <Step title="Open it from your machine">
+    It still listens on the server's `127.0.0.1` only. Reach it through an SSH tunnel or Tailscale, as in
+    [Remote access](/guides/remote-access):
+    ```bash
+    ssh -N -L 7777:127.0.0.1:7777 you@server
+    ```
+    Then open `http://localhost:7777/?token=…`, with the link `npm run board -- url` prints on the server.
+  </Step>
+</Steps>
+
+Point your own Claude Code session or the [CLI](/guides/cli) at the same address, with `BOARD_URL` and the board
+token, and you work with the board on the server from your machine.

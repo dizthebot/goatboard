@@ -10,6 +10,7 @@ import { getFinding } from "./findings.ts";
 import { checkGate, DEFAULT_SENSITIVE_PATHS, startReview } from "./gate.ts";
 import { PR_MODES, type PrMode, processMerges, rootOf, syncPr } from "./github.ts";
 import { restoreRepo, snapshotRepo } from "./guard.ts";
+import { ensureMirror, isRemote, MirrorPending } from "./remote.ts";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const LOG_DIR = join(ROOT, "logs");
@@ -582,7 +583,8 @@ function prepareWorkdir(task: board.Task): string {
     mkdirSync(dir, { recursive: true });
     return dir;
   }
-  const abs = resolve(repo.replace(/^~(?=\/|$)/, homedir()));
+  // a repository on a server: its clone here (remote.ts), cloned the first time
+  const abs = isRemote(repo) ? ensureMirror(repo) : resolve(repo.replace(/^~(?=\/|$)/, homedir()));
   if (!existsSync(abs)) throw new Error(`workdir does not exist: ${abs}`);
   // compared as the disk sees them: /Users/ME, a symlink or a firmlink to the home folder is still the home folder
   const real = (p: string) => {
@@ -1393,12 +1395,22 @@ export function opencodeCommand(agent: AgentConfig, prompt: string) {
   return { bin: "opencode", args, permission_mode: agent.permission_mode };
 }
 
+/** Tasks already told that their repository is being cloned. */
+const announced = new Set<number>();
+
 function launch(agent: AgentConfig, taskId: number, kind: board.Run["kind"], wakeMsg?: board.Message) {
   let workdir: string;
   try {
     workdir = prepareWorkdir(board.getTask(taskId) as board.Task);
   } catch (e) {
     const msg = (e as Error).message;
+    // the repository is still being cloned: the task goes back, without an attempt, and is said so once
+    if (e instanceof MirrorPending) {
+      if (kind !== "mention") board.releaseTask(taskId, agent.name, announced.has(taskId) ? null : msg);
+      else board.addMessage(taskId, "system", `cannot wake ${agent.name} yet: ${msg}; mention it again then`);
+      announced.add(taskId);
+      return;
+    }
     if (kind !== "mention") board.releaseTask(taskId, agent.name, `cannot prepare workdir: ${msg}`, { countAttempt: true, maxAttempts: 1 });
     else board.addMessage(taskId, "system", `cannot wake ${agent.name}: ${msg}`);
     return;
