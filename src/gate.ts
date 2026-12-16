@@ -65,6 +65,7 @@ export const DEFAULT_SENSITIVE_PATHS = [
   "**/agents.md",
   "**/.mcp.json",
   "**/.codex/**",
+  "**/.cursor/**",
   "**/.devcontainer/**",
 ];
 

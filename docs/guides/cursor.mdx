@@ -1,0 +1,134 @@
+---
+title: "Cursor CLI agents"
+description: "Run an agent on Cursor CLI, with your Cursor subscription and its models, its commands in Cursor's sandbox: setup, permissions, tokens."
+---
+
+An agent can run on **Cursor CLI** (`cursor-agent -p`) as well as on Claude Code (the default),
+[OpenAI Codex](/guides/codex), [Gemini CLI](/guides/gemini), [OpenCode](/guides/opencode) or
+[GitHub Copilot CLI](/guides/copilot). It uses your Cursor subscription and the models it offers. An agent on Cursor
+takes work, reads and writes the board through MCP, and appears in the UI like any other agent. Agents on different
+engines can share a board, and even a task.
+
+<Warning>
+  The Cursor CLI engine is a **preview**. Its flags, configuration and event format were checked against Cursor CLI
+  2026.12.15's code and documentation, and tested with a stand-in CLI, not yet with a live run. If something does not
+  behave as this page says, [open an issue](https://github.com/pedrooot/goatboard/issues).
+</Warning>
+
+## Set up
+
+1. Install Cursor CLI (`curl https://cursor.com/install -fsS | bash`) and sign in with `cursor-agent login`, so that
+   `cursor-agent` is on the `PATH` the board runs with. Instead of signing in you can set `CURSOR_API_KEY`.
+2. Create or edit an agent, choose **Cursor CLI** under **Engine**, and optionally give a model id. In an agent file,
+   set `engine: cursor`.
+
+<Frame>
+  <img src="/images/cursor-agent.png" alt="The agent editor with Cursor CLI chosen as the engine" />
+</Frame>
+
+```markdown agents/cursor-dev.md
+---
+name: cursor-dev
+description: Implements tasks with Cursor CLI
+engine: cursor
+model: sonnet-4.5
+permission_mode: acceptEdits
+---
+You are a developer. Implement the task in your working directory, run the tests, commit (never push) and move the
+task to "review".
+```
+
+Without a model, Cursor CLI uses your default. If `cursor-agent` is not installed, the run fails as soon as it starts
+with `spawn error: spawn cursor-agent ENOENT` in its summary, and counts as a failed attempt.
+
+## What is different
+
+| | Claude Code | Cursor CLI |
+|---|---|---|
+| What may it do | `permission_mode` and `allowed_tools` | Cursor's sandbox for every command; `permission_mode` for edits |
+| Model | `sonnet`, `opus`, `haiku` or a model id | a model id from your Cursor plan, such as `sonnet-4.5` or `gpt-5` |
+| Role prompt | appended to the system prompt | placed at the start of the prompt |
+| Spend limit per run | `max_budget_usd` | none: Cursor CLI reports no cost |
+| Cost and tokens | reported, count towards the daily budget and token limit | tokens reported, count towards a token limit |
+
+### Permissions and the sandbox
+
+Cursor CLI decides what a shell command may do by name only: allowing `npm` allows every `npm` command, and it cannot
+deny `git push` without denying `git commit`. So the board does not use its command allowlist. Every command runs in
+**Cursor's sandbox** instead, as on [Codex](/guides/codex):
+
+- no network, so nothing can be pushed or sent anywhere;
+- writes only in the working directory, plus the parts of the main repository's `.git` that a worktree's commit needs
+  (added with `--add-dir`);
+- Cursor's own protected paths, such as the repository's git config and hooks, stay read-only.
+
+No command may leave the sandbox: in `-p` there is nobody to approve it, so it is rejected. Commands that need the
+network, such as `npm install`, fail. Bash rules in `allowed_tools` change nothing on Cursor.
+
+The rest comes from the agent's fields:
+
+| Agent field | Cursor CLI |
+|---|---|
+| `permission_mode: acceptEdits`, or `Edit` / `Write` in `allowed_tools` | `Write(**)`: editing files |
+| `WebFetch`, `WebSearch` | `WebFetch(*)` |
+| `permission_mode: plan` | `--mode plan`: it reads and plans, and edits nothing |
+
+Every Cursor agent may use the board's MCP tools. Denied, whatever else is allowed: `gh`, reading `board.token` and
+the run logs, and writing `.claude/`, `.cursor/`, `.gemini/`, `.opencode/`, `.github/copilot/`, `.github/hooks/`,
+`.mcp.json` or `.github/mcp.json`. The [guard](/security#what-an-agent-can-do) puts those folders back after every run
+anyway. `--force`, `--yolo` and `--auto-review` are never used.
+
+### Repositories Cursor will not run in
+
+Cursor CLI reads some files from the repository that would undo this: MCP servers in `.cursor/mcp.json` (the board
+approves MCP servers for the run, so these would be approved too), a `.cursor/sandbox.json` that loosens the sandbox,
+and hooks in `.cursor/hooks.json` or in `.claude/settings.json` / `.claude/settings.local.json`, which Cursor runs
+outside its sandbox. If the task's repository has any of them, the board does not start a Cursor run there. It
+releases the task with `cannot run <agent> on Cursor here: the repository has …`. Give the task to an agent on another
+engine, or remove the file.
+
+### Tokens and budget
+
+Cursor CLI reports the tokens a run used, not its cost. So:
+
+- `max_budget_usd` is not offered for Cursor agents, and their runs do not count towards the daily budget;
+- a [daily token limit](/guides/running-agents#daily-token-limits) for Cursor works. Its runs report tokens when they
+  end, so a run in progress is not stopped;
+- the run's last log line shows the tokens it used.
+
+## The command a run uses
+
+```bash
+HOME=logs/cursor-run-<run id> \
+CURSOR_CONFIG_DIR=logs/cursor-run-<run id>/.cursor CURSOR_DATA_DIR=logs/cursor-run-<run id>/.cursor \
+cursor-agent -p --output-format stream-json --trust --approve-mcps --disable-project-configs \
+  --sandbox enabled --disable-indexing --disable-auto-update \
+  --add-dir <the worktree's git folders> --model <model> -- "<role prompt>
+
+---
+
+<prompt for this task and kind of run>"
+```
+
+`--add-dir` is added only for agents that may write, `--mode plan` for planners, and `--model` only when set. The
+prompt comes after `--`, so it is never read as an option.
+
+- **A home of its own.** Cursor CLI reads your MCP servers, hooks, rules and Claude Code settings from your home
+  folder, so the run gets a home of its own instead. Its `.cursor/mcp.json` has the board's MCP server, with the run's
+  token, and `.cursor/cli-config.json` has the permissions above. Your `~/.gitconfig` and `~/.config/git` are linked in,
+  so commits keep your name. The folder is only readable by you and removed when the run ends. Your login is in your
+  system's credential store, which this does not change. If a run says it is not signed in, set `CURSOR_API_KEY`.
+- **Trusted, with the board's MCP server approved.** Cursor CLI will not start in `-p` in a folder it has not been told
+  to trust. The worktree is the board's, so `--trust` says so. `--approve-mcps` approves the board's MCP server; the
+  checks above keep a repository's own MCP servers out.
+- **No project CLI settings, no indexing.** `--disable-project-configs` ignores the repository's `.cursor/cli.json`.
+  `--disable-indexing` keeps Cursor from syncing the codebase to its servers for search. Rules in `.cursor/rules` and
+  `AGENTS.md` are still read, as Claude Code reads `CLAUDE.md`.
+- **The environment** is the same filtered one Claude Code runs get, plus `CURSOR_API_KEY`. Other `CURSOR_*`
+  variables are not passed. Add others with `BOARD_AGENT_ENV`.
+
+Because `HOME` is changed, other tools the agent runs that keep their settings in your home do not find them.
+
+The output is saved like any run, in `logs/task-<id>-<agent>-<timestamp>.jsonl`, and shown live in the task: the
+agent's messages, the commands and tools it uses (and those the sandbox rejected), its board tool calls, and a last
+line with the tokens used. The run's summary is the agent's last message.

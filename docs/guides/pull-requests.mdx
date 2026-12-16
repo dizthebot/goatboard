@@ -129,7 +129,9 @@ pending merge until you turn merging on again.
 - **Claude Code, Gemini CLI, OpenCode and Copilot CLI agents** never get `git push`, `git merge` or `gh`, whatever
   their allowed tools say: they are on the list of tools no agent gets, which the board turns into a policy file for
   Gemini CLI, into permissions for OpenCode, and into `--deny-tool` for Copilot CLI, whose GitHub MCP server is off
-  too. See [Security](/security).
+  too.
+- **Cursor CLI agents** run every command in Cursor's sandbox, without network, so they cannot push either; `gh` is
+  denied too. See [Security](/security).
 - **Codex agents** cannot reach the network from their sandbox, so they cannot push either.
 - The environment of every run leaves out `GH_TOKEN` and `GITHUB_TOKEN`, unless you add them to `BOARD_AGENT_ENV`.
   Don't.

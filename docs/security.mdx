@@ -59,13 +59,13 @@ A Claude Code run is `claude -p` with:
   would load; and reading `board.token` or `logs/`.
 - **What a run must not change is checked after it.** Before each run the board takes a copy of the repository's git
   config, its hooks, the worktree's own config, and the folders and files in the worktree that the engines load as
-  settings: `.claude/`, `.gemini/`, `.opencode/`, `.github/copilot/`, `.github/hooks/`, `.mcp.json` and
+  settings: `.claude/`, `.cursor/`, `.gemini/`, `.opencode/`, `.github/copilot/`, `.github/hooks/`, `.mcp.json` and
   `.github/mcp.json`. If the run changed any of them,
   however it got there, the board puts them back, keeps what the run wrote in `logs/run-<id>-tampered/` and tells you
   in the task. A planted `core.sshCommand` or hook would otherwise run the next time the board, or you, use git.
 - **A trimmed environment.** Agents get `PATH`, `HOME`, locale, proxy and `ANTHROPIC_*` variables (Codex runs also
   `CODEX_*` and `OPENAI_*`, Gemini CLI runs `GEMINI_*` and `GOOGLE_*`, OpenCode runs
-  `OPENCODE_API_KEY` and some providers' keys, Copilot CLI runs `COPILOT_GITHUB_TOKEN` and the GitHub host), not every secret the server was started with. Add more with `BOARD_AGENT_ENV`.
+  `OPENCODE_API_KEY` and some providers' keys, Copilot CLI runs `COPILOT_GITHUB_TOKEN` and the GitHub host, Cursor CLI runs `CURSOR_API_KEY`), not every secret the server was started with. Add more with `BOARD_AGENT_ENV`.
 - **No other MCP servers, and none of your own setup.** Runs get only the board's MCP server (`--strict-mcp-config`).
   They skip your user settings (`--setting-sources project,local`), so plugins and hooks you enabled for yourself are
   not loaded, and they have no skills or slash commands (`--disable-slash-commands`). The settings of the repository
@@ -77,7 +77,7 @@ A Claude Code run is `claude -p` with:
   so text in a comment cannot pass for another message, from you or from the board.
 
 No agent can run with `bypassPermissions`, on Codex with `danger-full-access`, on Gemini CLI in `yolo` mode, on
-OpenCode with `--auto`, or on Copilot CLI with `--allow-all` or `--yolo`. The agent editor checks every value
+OpenCode with `--auto`, on Copilot CLI with `--allow-all` or `--yolo`, or on Cursor CLI with `--force` or `--yolo`. The agent editor checks every value
 before it writes an agent file, and the runner checks files edited by hand the same way when it loads them, skipping
 any that fail. Allowed tools must be tool names, so none can reach `claude` as a command-line flag.
 
@@ -110,6 +110,14 @@ whatever is not allowed in `-p`, and `--allow-all` and `--yolo` are never used. 
 directory; its `read` permission takes no path, so `board.token` is kept out by that, not by name. Copilot CLI
 reports premium requests, not cost or tokens, so its runs count towards neither the daily budget nor a token limit.
 This engine is a preview. See [Copilot CLI agents](/guides/copilot).
+
+A Cursor CLI run is `cursor-agent -p` with a home folder of its own, so none of your `~/.cursor` or `~/.claude` setup is
+loaded. The board's MCP server is the only one, and every shell command runs in Cursor's sandbox: no network, and
+writes only in the worktree and the git folders its commits need. No command may leave the sandbox, and `--force` is
+never used. A repository that ships its own Cursor MCP servers, a `.cursor/sandbox.json`, or hooks (Cursor's or Claude
+Code's, which Cursor runs outside its sandbox) gets no Cursor run at all. Cursor CLI reports tokens, not cost, so its
+runs do not count towards the daily budget; a token limit applies. This engine is a preview. See
+[Cursor CLI agents](/guides/cursor).
 
 Agent files are read from `agents/`. Two files with the same `name` are both skipped: a name is who an agent is for
 claims, mentions and the security gate's keys, so it may not be ambiguous.

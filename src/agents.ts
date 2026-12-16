@@ -45,9 +45,9 @@ export const TOOL_PATTERN = /^[A-Za-z_][\w-]*(\([^\r\n,]+\))?$/;
 
 /**
  * The CLIs an agent can run on: Claude Code (`claude -p`), OpenAI Codex (`codex exec`), Gemini CLI (`gemini -p`),
- * OpenCode (`opencode run`) or GitHub Copilot CLI (`copilot -p`).
+ * OpenCode (`opencode run`), GitHub Copilot CLI (`copilot -p`) or Cursor CLI (`cursor-agent -p`).
  */
-export const ENGINES = ["claude", "codex", "gemini", "opencode", "copilot"] as const;
+export const ENGINES = ["claude", "codex", "gemini", "opencode", "copilot", "cursor"] as const;
 export type Engine = (typeof ENGINES)[number];
 /** What an agent takes on its own: any task, or only tasks made from security findings. */
 export const SCOPES = ["all", "findings"] as const;

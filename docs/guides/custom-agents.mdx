@@ -71,12 +71,14 @@ claimed. Its findings wait in *Backlog* and its scans never verify a fix. See
 
 #### Engine
 
-**Claude Code** (`claude -p`), **Codex** (`codex exec`), **Gemini CLI** (`gemini -p`) **OpenCode** (`opencode run`) or **Copilot CLI** (`copilot -p`). Switching resets the model, because model names differ.
+**Claude Code** (`claude -p`), **Codex** (`codex exec`), **Gemini CLI** (`gemini -p`), **OpenCode** (`opencode run`), **Copilot CLI** (`copilot -p`) or **Cursor CLI** (`cursor-agent -p`). Switching resets the model, because model names differ.
 With Codex, **Sandbox** replaces **Permissions** and **Allowed tools**, and there is no spend limit. See
 [Codex agents](/guides/codex). Gemini CLI keeps **Permissions** and **Allowed tools**, translated for it, and has no
 spend limit either; see [Gemini CLI agents](/guides/gemini). OpenCode keeps them too, and its spend limit is enforced
 by the board; see [OpenCode agents](/guides/opencode). Copilot CLI keeps them too, as `--allow-tool` and
-`--deny-tool`, and has no spend limit; see [Copilot CLI agents](/guides/copilot).
+`--deny-tool`, and has no spend limit; see [Copilot CLI agents](/guides/copilot). Cursor CLI runs every command in
+its sandbox, so **Allowed tools** only matter there for edits and web fetches, and it has no spend limit; see
+[Cursor CLI agents](/guides/cursor).
 
 #### Model
 
@@ -84,6 +86,7 @@ With Claude Code: Sonnet, Opus, Haiku, or *Default* to use whatever the `claude`
 model id, or empty for Codex's default. With Gemini CLI: a model id such as `gemini-2.5-pro`, or empty for its
 default. With OpenCode: `provider/model`, such as `anthropic/claude-sonnet-4-5`, or empty for your configuration's
 default. With Copilot CLI: a model id from your Copilot plan, such as `claude-sonnet-4.5`, or empty for its default.
+With Cursor CLI: a model id from your Cursor plan, such as `sonnet-4.5`, or empty for your default.
 
 #### Instructions
 

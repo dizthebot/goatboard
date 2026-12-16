@@ -91,7 +91,7 @@ describe("daily token limits", () => {
     assert.deepEqual(runner.setSettings({ daily_token_limits: { codex: 2_000_000 } }).daily_token_limits, { codex: 2_000_000 });
     assert.deepEqual(runner.setSettings({ daily_token_limits: { gemini: 500.4 } }).daily_token_limits, { codex: 2_000_000, gemini: 500 });
     assert.deepEqual(runner.setSettings({ daily_token_limits: { codex: null } }).daily_token_limits, { gemini: 500 });
-    assert.throws(() => runner.setSettings({ daily_token_limits: { cursor: 5 } as never }), /unknown engine cursor/);
+    assert.throws(() => runner.setSettings({ daily_token_limits: { aider: 5 } as never }), /unknown engine aider/);
     assert.throws(() => runner.setSettings({ daily_token_limits: { codex: -1 } }), /from 0 to/);
     assert.throws(() => runner.setSettings({ daily_token_limits: { codex: "lots" } as never }), /from 0 to/);
     assert.throws(() => runner.setSettings({ daily_token_limits: [] as never }), /must be an object/);

@@ -19,7 +19,7 @@ one glob per line, matched against each changed path in lowercase. The default l
 | CI | `.github/**`, `**/.gitlab-ci.yml` |
 | Containers and infrastructure | `**/dockerfile*`, `**/docker-compose*.y*ml`, `**/*.tf`, `**/k8s/**`, `**/helm/**` |
 | Dependencies | `**/package.json`, lockfiles, `**/requirements*.txt`, `**/go.mod`, `**/cargo.toml`, `**/pom.xml`… |
-| What agents load | `**/.claude/**`, `**/claude.md`, `**/agents.md`, `**/.mcp.json`, `**/.codex/**`, `**/.gemini/**`, `**/gemini.md`, `**/.opencode/**`, `**/opencode.json`, `**/opencode.jsonc`, `**/.devcontainer/**` |
+| What agents load | `**/.claude/**`, `**/claude.md`, `**/agents.md`, `**/.mcp.json`, `**/.codex/**`, `**/.cursor/**`, `**/.gemini/**`, `**/gemini.md`, `**/.opencode/**`, `**/opencode.json`, `**/opencode.jsonc`, `**/.devcontainer/**` |
 
 `**` spans any number of folders, hidden ones (`.devcontainer`, `.auth`) included. `*` and `?` stay within one folder,
 and `{a,b}` matches either.

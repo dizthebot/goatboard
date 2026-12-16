@@ -6,7 +6,7 @@ import { dirname, join, relative } from "node:path";
  * What a run must not change in the repository it works in, whatever its tools let through: git's config (a planted
  * `core.sshCommand`, `credential.helper` or filter driver would run the next time the board itself calls git, with
  * the person's credentials), its hooks (they run on the person's next commit), the worktree's own config, and the
- * worktree's `.claude/`, `.gemini/`, `.opencode/`, `.github/copilot/` and `.github/hooks/` folders and its `.mcp.json` files
+ * worktree's `.claude/`, `.cursor/`, `.gemini/`, `.opencode/`, `.github/copilot/` and `.github/hooks/` folders and its `.mcp.json` files
  * (settings, hooks and MCP servers the next run there would load). Agents are denied the obvious ways in (`git config`,
  * `git -c`, editing those folders), but some commands write files as a side effect (`git log
  * --output=…`), and a Codex sandbox can write the git folder its commits go to.
@@ -75,7 +75,10 @@ export function snapshotRepo(workdir: string): RepoSnapshot | null {
   } catch {
     return null;
   }
-  const dirs = [join(common, "hooks"), ...[".claude", ".gemini", ".opencode", ".github/copilot", ".github/hooks"].map((d) => join(workdir, d))];
+  const dirs = [
+    join(common, "hooks"),
+    ...[".claude", ".cursor", ".gemini", ".opencode", ".github/copilot", ".github/hooks"].map((d) => join(workdir, d)),
+  ];
   const files = [join(common, "config"), join(gitDir, "config.worktree"), join(workdir, ".mcp.json"), join(workdir, ".github", "mcp.json")];
   const paths = new Set([...files, ...dirs.flatMap((d) => listFiles(d))]);
   return { files: new Map([...paths].map((p) => [p, read(p)])), dirs };

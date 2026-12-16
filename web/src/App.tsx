@@ -2926,9 +2926,12 @@ function AgentEditor({ name, onClose, onSaved, guard }: { name: string | null; o
                 <input
                   className="mono plain-input model-input"
                   placeholder={
-                    { gemini: L.geminiModelPlaceholder, opencode: L.opencodeModelPlaceholder, copilot: L.copilotModelPlaceholder }[
-                      f.engine as string
-                    ] ?? L.codexModelPlaceholder
+                    {
+                      gemini: L.geminiModelPlaceholder,
+                      opencode: L.opencodeModelPlaceholder,
+                      copilot: L.copilotModelPlaceholder,
+                      cursor: L.cursorModelPlaceholder,
+                    }[f.engine as string] ?? L.codexModelPlaceholder
                   }
                   value={f.model ?? ""}
                   onChange={(e) => set({ model: e.target.value.trim() || undefined })}
@@ -3052,6 +3055,7 @@ function AgentEditor({ name, onClose, onSaved, guard }: { name: string | null; o
                 {f.engine === "gemini" && <span className="hint">{L.geminiToolsHint}</span>}
                 {f.engine === "opencode" && <span className="hint">{L.opencodeToolsHint}</span>}
                 {f.engine === "copilot" && <span className="hint">{L.copilotToolsHint}</span>}
+                {f.engine === "cursor" && <span className="hint">{L.cursorToolsHint}</span>}
               </div>
             </>
           )}
@@ -3085,6 +3089,7 @@ function AgentEditor({ name, onClose, onSaved, guard }: { name: string | null; o
             )}
             {f.engine === "opencode" && <span className="hint">{L.opencodeBudget}</span>}
             {f.engine === "copilot" && <span className="hint">{L.copilotNoBudget}</span>}
+            {f.engine === "cursor" && <span className="hint">{L.cursorNoBudget}</span>}
           </div>
 
           <button type="button" className={`disclosure ${advanced ? "open" : ""}`} onClick={() => setAdvanced(!advanced)}>
