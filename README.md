@@ -4,14 +4,14 @@
 </p>
 
 <p align="center">
-  <b>A local task board where Claude Code, Codex and Gemini CLI agents plan, build, review and secure your work,<br>while you watch and step in when they need you.</b>
+  <b>A local task board where Claude Code, Codex, Gemini CLI and OpenCode agents plan, build, review and secure your work,<br>while you watch and step in when they need you.</b>
 </p>
 
 <p align="center">
   <a href="https://github.com/pedrooot/goatboard/actions/workflows/ci.yml"><img src="https://github.com/pedrooot/goatboard/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="https://github.com/pedrooot/goatboard/actions/workflows/security-scan.yml"><img src="https://github.com/pedrooot/goatboard/actions/workflows/security-scan.yml/badge.svg" alt="Security Scan"></a>
   <img src="https://img.shields.io/badge/node-%E2%89%A524-5b5bd6" alt="Node.js 24 or later">
-  <img src="https://img.shields.io/badge/agents-Claude%20Code%20%7C%20Codex%20%7C%20Gemini%20CLI-5b5bd6" alt="Agents: Claude Code, Codex or Gemini CLI">
+  <img src="https://img.shields.io/badge/agents-Claude%20Code%20%7C%20Codex%20%7C%20Gemini%20CLI%20%7C%20OpenCode-5b5bd6" alt="Agents: Claude Code, Codex, Gemini CLI or OpenCode">
   <img src="https://img.shields.io/badge/imports-SARIF%20%7C%20OCSF%20%7C%20trufflehog%20%7C%20Nuclei-5b5bd6" alt="Imports SARIF, OCSF, trufflehog and Nuclei reports">
 </p>
 
@@ -80,20 +80,20 @@ flowchart LR
     UI["Web UI"] -- "REST + live events" --> S["Server<br/>Hono + SQLite"]
     CLI["board CLI"] -- REST --> S
     S --> R["Runner"]
-    R -- "starts claude -p, codex exec or gemini -p<br/>one per task" --> A["Agents"]
+    R -- "starts claude -p, codex exec,<br/>gemini -p or opencode run<br/>one per task" --> A["Agents"]
     A -- "MCP tools" --> S
     A -. "commits on board/task-N" .-> W[("Git worktree<br/>per task")]
 ```
 
 The runner checks the board whenever something changes. For each enabled agent it first answers any mention, then
 claims the next ready task for it. Claims are atomic, so two agents never work on the same task. Each run is one
-`claude -p` process (or `codex exec` / `gemini -p` for an agent on OpenAI Codex / Gemini CLI), started in the task's worktree with the agent's own prompt, model, permissions, tools and limits,
+`claude -p` process (or `codex exec`, `gemini -p` or `opencode run` for an agent on OpenAI Codex, Gemini CLI or OpenCode), started in the task's worktree with the agent's own prompt, model, permissions, tools and limits,
 and connected back to the board through MCP. [Read more →](https://goatboard.mintlify.site/concepts/how-it-works)
 
 ## Quickstart
 
 You need **Node.js 24 or later**, **git**, and the **`claude` CLI** signed in (the runner uses the `claude` on your
-`PATH`, with whatever account or API key it uses), the **`codex` CLI** for agents on OpenAI Codex, or the **`gemini` CLI** for agents on Gemini CLI.
+`PATH`, with whatever account or API key it uses), the **`codex` CLI** for agents on OpenAI Codex, the **`gemini` CLI** for agents on Gemini CLI, or the **`opencode` CLI** for agents on OpenCode.
 
 ```bash
 git clone https://github.com/pedrooot/goatboard.git
@@ -125,8 +125,8 @@ depends on are *Done*.
 
 Agents are Markdown files in [`agents/`](agents), with settings in the frontmatter and the role prompt in the body.
 Create them from the UI with the **+** next to *Agents*, starting blank or from a tester, docs writer or
-security reviewer template, and edit or delete them later from the **⋯** next to each agent's name. Each agent runs on **Claude Code**, **OpenAI Codex** or **Gemini CLI**, and all can work on the same board.
-[Custom agents →](https://goatboard.mintlify.site/guides/custom-agents) · [Codex agents →](https://goatboard.mintlify.site/guides/codex) · [Gemini CLI agents →](https://goatboard.mintlify.site/guides/gemini)
+security reviewer template, and edit or delete them later from the **⋯** next to each agent's name. Each agent runs on **Claude Code**, **OpenAI Codex**, **Gemini CLI** or **OpenCode**, and all can work on the same board.
+[Custom agents →](https://goatboard.mintlify.site/guides/custom-agents) · [Codex agents →](https://goatboard.mintlify.site/guides/codex) · [Gemini CLI agents →](https://goatboard.mintlify.site/guides/gemini) · [OpenCode agents →](https://goatboard.mintlify.site/guides/opencode)
 
 ## Use it from anywhere
 
@@ -184,7 +184,7 @@ There is also a [REST API](https://goatboard.mintlify.site/reference/rest-api) a
 |---|---|
 | **Get started** | [Introduction](https://goatboard.mintlify.site) · [Quickstart](https://goatboard.mintlify.site/quickstart) |
 | **Concepts** | [How it works](https://goatboard.mintlify.site/concepts/how-it-works) · [Tasks](https://goatboard.mintlify.site/concepts/tasks) · [Agents](https://goatboard.mintlify.site/concepts/agents) · [Mentions](https://goatboard.mintlify.site/concepts/mentions) · [Working directories](https://goatboard.mintlify.site/concepts/working-directories) |
-| **Guides** | [Using the board](https://goatboard.mintlify.site/guides/the-board) · [Custom agents](https://goatboard.mintlify.site/guides/custom-agents) · [Running agents](https://goatboard.mintlify.site/guides/running-agents) · [Pull requests](https://goatboard.mintlify.site/guides/pull-requests) · [Security findings](https://goatboard.mintlify.site/guides/security-findings) · [Security gate](https://goatboard.mintlify.site/guides/security-gate) · [Audit log and metrics](https://goatboard.mintlify.site/guides/audit-and-metrics) · [CLI](https://goatboard.mintlify.site/guides/cli) · [Codex agents](https://goatboard.mintlify.site/guides/codex) · [Gemini CLI agents](https://goatboard.mintlify.site/guides/gemini) · [Claude Code](https://goatboard.mintlify.site/guides/claude-code) |
+| **Guides** | [Using the board](https://goatboard.mintlify.site/guides/the-board) · [Custom agents](https://goatboard.mintlify.site/guides/custom-agents) · [Running agents](https://goatboard.mintlify.site/guides/running-agents) · [Pull requests](https://goatboard.mintlify.site/guides/pull-requests) · [Security findings](https://goatboard.mintlify.site/guides/security-findings) · [Security gate](https://goatboard.mintlify.site/guides/security-gate) · [Audit log and metrics](https://goatboard.mintlify.site/guides/audit-and-metrics) · [CLI](https://goatboard.mintlify.site/guides/cli) · [Codex agents](https://goatboard.mintlify.site/guides/codex) · [Gemini CLI agents](https://goatboard.mintlify.site/guides/gemini) · [OpenCode agents](https://goatboard.mintlify.site/guides/opencode) · [Claude Code](https://goatboard.mintlify.site/guides/claude-code) |
 | **Reference** | [Agent files](https://goatboard.mintlify.site/reference/agent-files) · [REST API](https://goatboard.mintlify.site/reference/rest-api) · [MCP tools](https://goatboard.mintlify.site/reference/mcp-tools) · [Events](https://goatboard.mintlify.site/reference/events) · [Configuration](https://goatboard.mintlify.site/reference/configuration) |
 
 The docs live in [`docs/`](docs) and are published at [goatboard.mintlify.site](https://goatboard.mintlify.site) by

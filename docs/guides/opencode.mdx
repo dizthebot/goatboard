@@ -1,0 +1,113 @@
+---
+title: "OpenCode agents"
+description: "Run an agent on OpenCode, with any model provider it supports, local models included: setup, permissions, cost."
+---
+
+An agent can run on **OpenCode** (`opencode run`) as well as on Claude Code (the default), [OpenAI Codex](/guides/codex)
+or [Gemini CLI](/guides/gemini). OpenCode works with many model providers, local models included, so it lets a board
+run agents on models from other companies, or on your own machine. An agent on OpenCode takes work, reads and writes the
+board through MCP, and appears in the UI like any other agent. Agents on different engines can share a board, and even
+a task.
+
+## Set up
+
+1. Install OpenCode and sign in to a provider (`opencode auth login`), so that `opencode` is on the `PATH` the board
+   runs with. Providers you set up in your own `opencode.json` (for example a local Ollama server) are used too. The
+   flags and settings below were checked against OpenCode 1.19.6.
+2. Create or edit an agent, choose **OpenCode** under **Engine**, and give a model as `provider/model`. In an agent
+   file, set `engine: opencode`.
+
+```markdown agents/opencode-dev.md
+---
+name: opencode-dev
+description: Implements tasks with OpenCode
+engine: opencode
+model: anthropic/claude-sonnet-4-5
+permission_mode: acceptEdits
+allowed_tools: Bash(npm test*), Bash(git add*), Bash(git commit*), Bash(git status*), Bash(git diff*)
+max_budget_usd: 2
+---
+You are a developer. Implement the task in your working directory, run the tests, commit (never push) and move the
+task to "review".
+```
+
+Without a model, OpenCode uses the default model from your configuration. If `opencode` is not installed, the run
+fails as soon as it starts with `spawn error: spawn opencode ENOENT` in its summary, and counts as a failed attempt.
+
+## What is different
+
+| | Claude Code | OpenCode |
+|---|---|---|
+| What may it do | `permission_mode` and `allowed_tools` | the same fields, turned into OpenCode permissions |
+| Model | `sonnet`, `opus`, `haiku` or a model id | `provider/model`, such as `anthropic/claude-sonnet-4-5` or `ollama/qwen2.5-coder:7b` |
+| Role prompt | appended to the system prompt | placed at the start of the prompt |
+| Spend limit per run | `max_budget_usd`, enforced by Claude Code | `max_budget_usd`, enforced by the board |
+| Cost | reported, counts towards the daily budget | reported, counts towards the daily budget |
+
+### Permissions
+
+OpenCode allows every tool unless its configuration says otherwise, and `opencode run` rejects anything it would ask
+about. The board gives each run permissions that start from "everything denied" and add back:
+
+- reading and searching files, its to-do list, and the board's MCP tools;
+- what the agent's fields allow:
+
+| Agent field | OpenCode permission |
+|---|---|
+| `permission_mode: acceptEdits`, or `Edit` / `Write` in `allowed_tools` | `edit` in the working directory |
+| `Bash(npm test*)` | `bash` for commands starting with `npm test` |
+| `Bash` | every shell command |
+| `WebFetch`, `WebSearch` | `webfetch`, `websearch` |
+| `permission_mode: plan` | none of the above: it only reads |
+
+After them, and so winning over them, come the denials every board agent has: `git config`, `git -c`, `git -C`,
+`git push`, `git merge`, `git … --output`, `gh`, editing `.claude/`, `.gemini/`, `.opencode/` or `opencode.json`,
+reading `board.token`, the run logs or `.env` files, and anything outside the working directory. Subagents, skills
+and questions are denied too. `--auto`, which approves everything not denied, is never used.
+
+A shell command you allow can still read any file your user can: allow commands narrowly, or set `BOARD_TOKEN` and
+delete `board.token`.
+
+### Cost and budget
+
+OpenCode reports the cost of every model call. The board adds them up: the total is the run's cost, and counts
+towards the daily budget. OpenCode has no spend limit of its own, so the board stops a run once its cost goes over the
+agent's `max_budget_usd`; the run fails with `stopped: spent $…, over this agent's limit` in its summary. The cost
+comes from OpenCode's price list for the model: a local model, or one it has no prices for, costs nothing.
+
+## The command a run uses
+
+```bash
+XDG_CONFIG_HOME=logs/opencode-run-<run id> \
+OPENCODE_DISABLE_PROJECT_CONFIG=1 OPENCODE_PURE=1 OPENCODE_DISABLE_CLAUDE_CODE=1 \
+OPENCODE_DISABLE_EXTERNAL_SKILLS=1 OPENCODE_DISABLE_AUTOUPDATE=1 \
+opencode run --format json --model <provider/model> -- "<role prompt>
+
+---
+
+<prompt for this task and kind of run>"
+```
+
+`--model` is added only when set. The prompt comes after `--`, so it is never read as an option.
+
+- **A configuration of its own.** `XDG_CONFIG_HOME` points OpenCode at a folder made for the run. Its
+  `opencode/opencode.json` has the board's MCP server as the only one (with the run's token), the permissions above,
+  and from your own `opencode.json` only `provider`, `model`, `small_model`, `enabled_providers` and
+  `disabled_providers`. Your MCP servers, plugins, agents, commands and permissions are not loaded. Your login is: it
+  is in OpenCode's data folder, which is not changed. Your git configuration in `~/.config/git` is linked in, so
+  commits keep your name. The folder, with the token in it, is only readable by you and removed when the run ends.
+- **No repository configuration.** `OPENCODE_DISABLE_PROJECT_CONFIG` skips the repository's `opencode.json` and
+  `.opencode/` folder, `OPENCODE_PURE` loads no plugins, and `OPENCODE_DISABLE_CLAUDE_CODE` skips your `~/.claude`
+  instructions and skills. With the repository's configuration off, OpenCode would skip its `AGENTS.md` too, so the
+  board copies it into the run's folder when the run starts, and OpenCode reads it from there, as Claude Code reads
+  `CLAUDE.md`.
+- **The environment** is the same filtered one Claude Code runs get, plus `OPENCODE_API_KEY` and the API keys of the
+  providers OpenCode is most often used with (`OPENAI_*`, `OPENROUTER_*`, `GEMINI_*`, `GOOGLE_GENERATIVE_AI_*`,
+  `GROQ_*`, `MISTRAL_*`, `DEEPSEEK_*`, `XAI_*`; `ANTHROPIC_*` is passed to every run). Add others with
+  `BOARD_AGENT_ENV`. Other `OPENCODE_*` variables are not passed, so they cannot add configuration.
+
+Because `XDG_CONFIG_HOME` is changed, other tools the agent runs that keep their settings there do not find them.
+
+The output is saved like any run, in `logs/task-<id>-<agent>-<timestamp>.jsonl`, and shown live in the task: the
+agent's messages, the commands and tools it uses (and those that were denied), its board tool calls, and a last line
+with the tokens used. The run's summary is the agent's last message.

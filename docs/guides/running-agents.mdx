@@ -33,7 +33,8 @@ Each agent has a timeout (`timeout_min`), an optional spend limit per run (`max_
 
 The cost of each run is the `total_cost_usd` that the `claude` CLI reports at the end of the run. A run that did not
 report a cost counts as zero. Codex reports tokens, not cost, so [Codex](/guides/codex) and [Gemini CLI](/guides/gemini) runs always count as zero and
-have no spend limit per run.
+have no spend limit per run. [OpenCode](/guides/opencode) reports the cost of each model call: the board adds them up,
+and stops the run once the total is over `max_budget_usd`.
 
 ## Following a run
 

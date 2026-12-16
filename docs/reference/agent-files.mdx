@@ -35,13 +35,13 @@ You are the reviewer. You review tasks in the "review" column.
 | `scope` | `all` | `findings`: on its own, take only tasks made from [security findings](/guides/security-findings), and have the general agents with the same `picks` (for `todo`, those taking unassigned tasks) leave those tasks to it. Tasks assigned to it by name or role are taken either way. Any other value is `all`. |
 | `can_import_findings` | `false` | May hand the board a scanner's report about the task it has claimed (`board.import_findings`). See [Imports by agents](/guides/security-findings#imports-by-agents). |
 | `can_merge` | `false` | May ask the board to merge a pull request it approved (`board.merge_task`). Only matters for agents with `picks: review`, and only when merging is turned on. See [Pull requests](/guides/pull-requests#merging). |
-| `engine` | `claude` | `claude` (Claude Code), `codex` (OpenAI Codex) or `gemini` (Gemini CLI). See [Codex agents](/guides/codex) and [Gemini CLI agents](/guides/gemini). |
-| `model` | the CLI's default | Passed as `--model`: for Claude, an alias such as `sonnet`, `opus`, `haiku`, or a model id; for Codex and Gemini CLI, a model id. |
+| `engine` | `claude` | `claude` (Claude Code), `codex` (OpenAI Codex) or `gemini` (Gemini CLI) or `opencode` (OpenCode). See [Codex](/guides/codex), [Gemini CLI](/guides/gemini) and [OpenCode](/guides/opencode). |
+| `model` | the CLI's default | Passed as `--model`: for Claude, an alias such as `sonnet`, `opus`, `haiku`, or a model id; for Codex and Gemini CLI, a model id; for OpenCode, `provider/model`. |
 | `sandbox` | from `permission_mode` | Codex only: `read-only` or `workspace-write`. Without it, `workspace-write` if `permission_mode` is `acceptEdits`, `read-only` otherwise. |
-| `permission_mode` | `acceptEdits` | Passed as `--permission-mode`; for Gemini CLI, as its approval mode. Not used by Codex, except to choose a default `sandbox`. |
-| `allowed_tools` | none | Comma-separated tool rules, passed as `--allowedTools`. The board's MCP tools (`mcp__board`) are always added. For Gemini CLI, turned into a policy file. Not used by Codex. |
+| `permission_mode` | `acceptEdits` | Passed as `--permission-mode`; for Gemini CLI, as its approval mode; for OpenCode, as its permissions. Not used by Codex, except to choose a default `sandbox`. |
+| `allowed_tools` | none | Comma-separated tool rules, passed as `--allowedTools`. The board's MCP tools (`mcp__board`) are always added. For Gemini CLI, turned into a policy file; for OpenCode, into its permissions. Not used by Codex. |
 | `timeout_min` | `30` | Minutes before the run is stopped and marked *timed out*. |
-| `max_budget_usd` | no limit | Passed as `--max-budget-usd`. Not available for Codex or Gemini CLI. |
+| `max_budget_usd` | no limit | Passed as `--max-budget-usd`; for OpenCode, the board stops the run once it costs more. Not available for Codex or Gemini CLI. |
 | `max_attempts` | `3` | Runs that may end without moving the task on before it goes to *Blocked*. |
 | `enabled` | `true` | `false` to stop the agent from taking work and answering mentions. |
 
@@ -81,8 +81,8 @@ A file that breaks any of these limits is skipped, and the error is printed in t
 
 ## The command a run uses
 
-For each run of a Claude Code agent, the runner starts this in the task's working directory (for Codex and Gemini CLI, see
-[Codex](/guides/codex#the-command-a-run-uses) and [Gemini CLI](/guides/gemini#the-command-a-run-uses)):
+For each run of a Claude Code agent, the runner starts this in the task's working directory (for the other engines, see
+[Codex](/guides/codex#the-command-a-run-uses), [Gemini CLI](/guides/gemini#the-command-a-run-uses) and [OpenCode](/guides/opencode#the-command-a-run-uses)):
 
 ```bash
 claude -p "<prompt for this task and kind of run>" \
@@ -110,7 +110,7 @@ The run gets only part of the server's environment: `PATH`, `HOME`, the user, sh
 folder variables, proxy and certificate settings, and every `ANTHROPIC_*` variable, so `claude` can sign in. Other
 variables, such as tokens and cloud credentials, are left out; list the ones an agent needs, comma-separated, in
 `BOARD_AGENT_ENV`. Codex runs also get every `CODEX_*` and `OPENAI_*` variable, so `codex` can find its login, and
-their run token in `BOARD_RUN_TOKEN` (see [Codex agents](/guides/codex)); Gemini CLI runs every `GEMINI_*` and `GOOGLE_*` variable (see [Gemini CLI agents](/guides/gemini)). `CLAUDECODE` and the `CLAUDE_CODE_*` variables are never passed, so a board started from inside a
+their run token in `BOARD_RUN_TOKEN` (see [Codex agents](/guides/codex)); Gemini CLI runs every `GEMINI_*` and `GOOGLE_*` variable (see [Gemini CLI agents](/guides/gemini)); OpenCode runs `OPENCODE_API_KEY` and some providers' keys (see [OpenCode agents](/guides/opencode)). `CLAUDECODE` and the `CLAUDE_CODE_*` variables are never passed, so a board started from inside a
 Claude Code session launches clean runs.
 
 No agent may run `git config`, `git -c` or `git -C`, which could set hooks or `core.fsmonitor` in the repository's

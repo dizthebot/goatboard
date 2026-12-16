@@ -298,15 +298,18 @@ const es = {
   alsoUnassigned: "También tareas sin asignar",
   instructions: "Instrucciones",
   instructionsHint:
-    "Cómo debe trabajar. Se añade a cada ejecución: al prompt de sistema en Claude Code y al principio del prompt en Codex y Gemini CLI.",
+    "Cómo debe trabajar. Se añade a cada ejecución: al prompt de sistema en Claude Code y al principio del prompt en Codex, Gemini CLI y OpenCode.",
   engine: "Motor",
   engineHint: {
     claude: "Se ejecuta con claude -p (Claude Code).",
     codex: "Se ejecuta con codex exec (OpenAI Codex). Necesita la CLI codex instalada y con sesión iniciada.",
     gemini: "Se ejecuta con gemini -p (Gemini CLI). Necesita la CLI gemini instalada y con sesión iniciada, o GEMINI_API_KEY.",
+    opencode:
+      "Se ejecuta con opencode run (OpenCode), con el proveedor que elijas. Necesita la CLI opencode instalada y con sesión iniciada en ese proveedor.",
   } as Record<string, string>,
   codexModelPlaceholder: "Por defecto, o un id de modelo",
   geminiModelPlaceholder: "Por defecto (auto), o p. ej. gemini-2.5-pro",
+  opencodeModelPlaceholder: "proveedor/modelo, p. ej. anthropic/claude-sonnet-4-5",
   sandbox: "Sandbox",
   sandboxMode: { "read-only": "Solo lectura", "workspace-write": "Editar su directorio" } as Record<string, string>,
   sandboxHint: {
@@ -316,6 +319,9 @@ const es = {
   codexNoBudget: "Codex no informa del coste: sus ejecuciones no cuentan para el presupuesto diario.",
   geminiToolsHint:
     "En Gemini CLI se traducen: Bash(…) a los comandos que puede ejecutar, Edit y Write a editar ficheros, WebFetch y WebSearch a sus herramientas web. Leer ya está permitido.",
+  opencodeToolsHint:
+    "En OpenCode se traducen a sus permisos: Bash(…) a los comandos que puede ejecutar, Edit y Write a editar ficheros, WebFetch y WebSearch a sus herramientas web. Leer ya está permitido.",
+  opencodeBudget: "OpenCode informa del coste: cuenta para el presupuesto diario, y el tablero para la ejecución si pasa de este límite.",
   geminiNoBudget: "Gemini CLI no informa del coste, solo de los tokens: sus ejecuciones no cuentan para el presupuesto diario.",
   permissions: "Permisos",
   permMode: { default: "Preguntar", acceptEdits: "Editar ficheros", plan: "Solo planificar" } as Record<string, string>,
@@ -632,15 +638,17 @@ const en: Dict = {
   alsoUnassigned: "Also unassigned tasks",
   instructions: "Instructions",
   instructionsHint:
-    "How it should work. Added to every run: to the system prompt in Claude Code, at the start of the prompt in Codex and Gemini CLI.",
+    "How it should work. Added to every run: to the system prompt in Claude Code, at the start of the prompt in Codex, Gemini CLI and OpenCode.",
   engine: "Engine",
   engineHint: {
     claude: "Runs with claude -p (Claude Code).",
     codex: "Runs with codex exec (OpenAI Codex). Needs the codex CLI installed and signed in.",
     gemini: "Runs with gemini -p (Gemini CLI). Needs the gemini CLI installed and signed in, or GEMINI_API_KEY.",
+    opencode: "Runs with opencode run (OpenCode), on the provider you choose. Needs the opencode CLI installed and signed in to that provider.",
   },
   codexModelPlaceholder: "Default, or a model id",
   geminiModelPlaceholder: "Default (auto), or e.g. gemini-2.5-pro",
+  opencodeModelPlaceholder: "provider/model, e.g. anthropic/claude-sonnet-4-5",
   sandbox: "Sandbox",
   sandboxMode: { "read-only": "Read only", "workspace-write": "Edit its directory" },
   sandboxHint: {
@@ -650,6 +658,9 @@ const en: Dict = {
   codexNoBudget: "Codex does not report cost: its runs do not count towards the daily budget.",
   geminiToolsHint:
     "On Gemini CLI they are translated: Bash(…) to the commands it may run, Edit and Write to editing files, WebFetch and WebSearch to its web tools. Reading is allowed already.",
+  opencodeToolsHint:
+    "On OpenCode they become its permissions: Bash(…) the commands it may run, Edit and Write editing files, WebFetch and WebSearch its web tools. Reading is allowed already.",
+  opencodeBudget: "OpenCode reports cost: it counts towards the daily budget, and the board stops a run that goes over this limit.",
   geminiNoBudget: "Gemini CLI reports tokens, not cost: its runs do not count towards the daily budget.",
   permissions: "Permissions",
   permMode: { default: "Ask", acceptEdits: "Edit files", plan: "Plan only" },

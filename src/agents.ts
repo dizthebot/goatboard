@@ -43,8 +43,8 @@ export const PERMISSION_MODES = ["default", "acceptEdits", "plan"] as const;
  */
 export const TOOL_PATTERN = /^[A-Za-z_][\w-]*(\([^\r\n,]+\))?$/;
 
-/** The CLIs an agent can run on: Claude Code (`claude -p`), OpenAI Codex (`codex exec`) or Gemini CLI (`gemini -p`). */
-export const ENGINES = ["claude", "codex", "gemini"] as const;
+/** The CLIs an agent can run on: Claude Code (`claude -p`), OpenAI Codex (`codex exec`), Gemini CLI (`gemini -p`) or OpenCode (`opencode run`). */
+export const ENGINES = ["claude", "codex", "gemini", "opencode"] as const;
 export type Engine = (typeof ENGINES)[number];
 /** What an agent takes on its own: any task, or only tasks made from security findings. */
 export const SCOPES = ["all", "findings"] as const;
@@ -164,7 +164,10 @@ export function validateAgent(input: Partial<AgentInput>): AgentInput {
   if (sandbox && !(SANDBOXES as readonly string[]).includes(sandbox)) throw new Error(`sandbox must be one of ${SANDBOXES.join(", ")}`);
 
   const model = str(input.model);
-  if (model && !/^[a-z0-9][a-z0-9.\-[\]]{1,63}$/i.test(model)) throw new Error("model: an alias such as sonnet, or a model id");
+  // OpenCode names a model as provider/model, and some ids have a tag after a colon (ollama/qwen2.5-coder:7b)
+  if (model && !/^[a-z0-9][a-z0-9._\-[\]/:@]{1,127}$/i.test(model)) throw new Error("model: an alias such as sonnet, or a model id");
+  if (model && engine === "opencode" && !/^[^/]+\/./.test(model))
+    throw new Error("model: on OpenCode, provider/model, such as anthropic/claude-sonnet-4-5");
   const permission_mode = str(input.permission_mode) || "acceptEdits";
   if (!(PERMISSION_MODES as readonly string[]).includes(permission_mode))
     throw new Error(`permission_mode must be one of ${PERMISSION_MODES.join(", ")}`);
@@ -200,8 +203,8 @@ export function validateAgent(input: Partial<AgentInput>): AgentInput {
     permission_mode,
     allowed_tools: [...new Set(tools)],
     timeout_min: int("timeout_min", input.timeout_min, 1, 240, 30),
-    // codex and gemini have no spend limit per run, so one would only mislead
-    max_budget_usd: engine === "claude" ? max_budget_usd : undefined,
+    // codex and gemini report no cost, so a spend limit per run would only mislead; the board enforces opencode's
+    max_budget_usd: engine === "claude" || engine === "opencode" ? max_budget_usd : undefined,
     max_attempts: int("max_attempts", input.max_attempts, 1, 10, 3),
     enabled: input.enabled !== false,
     prompt,

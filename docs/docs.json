@@ -53,6 +53,7 @@
           "guides/cli",
           "guides/codex",
           "guides/gemini",
+          "guides/opencode",
           "guides/claude-code"
         ]
       },

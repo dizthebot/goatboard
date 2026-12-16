@@ -11,9 +11,21 @@ for (const k of Object.keys(process.env)) if (k.startsWith("GIT_")) delete proce
 // runner.ts imports db.ts, which opens its database on import.
 const dir = mkdtempSync(join(tmpdir(), "goatboard-test-"));
 process.env.BOARD_DB = join(dir, "board.db");
-const { agentEnv, codexCommand, geminiCommand, geminiHome, geminiPolicy, getSettings, mergesHere, parseLine, setSettings } = await import(
-  "./runner.ts"
-);
+const {
+  agentEnv,
+  codexCommand,
+  geminiCommand,
+  geminiHome,
+  geminiPolicy,
+  getSettings,
+  mergesHere,
+  opencodeCommand,
+  opencodeHome,
+  opencodePermission,
+  parseLine,
+  setSettings,
+  stripJsonc,
+} = await import("./runner.ts");
 const board = await import("./db.ts");
 const { loadAgents } = await import("./agents.ts");
 after(() => rmSync(dir, { recursive: true, force: true }));
@@ -121,6 +133,12 @@ describe("agentEnv", () => {
     assert.deepEqual(agentEnv(source), { PATH: "/bin" });
     const gsource = { PATH: "/bin", GEMINI_API_KEY: "g", GOOGLE_CLOUD_PROJECT: "p", OPENAI_API_KEY: "no" };
     assert.deepEqual(agentEnv(gsource, "gemini"), { PATH: "/bin", GEMINI_API_KEY: "g", GOOGLE_CLOUD_PROJECT: "p" });
+    const osource = { PATH: "/bin", OPENROUTER_API_KEY: "r", OPENCODE_API_KEY: "o", OPENCODE_CONFIG: "/evil.json", OPENCODE_PERMISSION: "{}" };
+    assert.deepEqual(
+      agentEnv(osource, "opencode"),
+      { PATH: "/bin", OPENROUTER_API_KEY: "r", OPENCODE_API_KEY: "o" },
+      "no config from the server's env",
+    );
   });
 
   test("keeps what agents need and drops other secrets", () => {
@@ -317,6 +335,124 @@ describe("gemini runs", () => {
     assert.equal(statSync(file).mode & 0o777, 0o600, "the run token is in it");
     assert.ok(existsSync(join(home, ".gemini", "oauth_creds.json")));
     assert.ok(!existsSync(join(home, ".gemini", "GEMINI.md")), "nothing else of theirs");
+  });
+});
+
+describe("parseLine (opencode run --format json → log lines)", () => {
+  const ev = (type: string, more: object) => line({ type, timestamp: 1, sessionID: "ses_1", ...more });
+  test("start, tools, text, the last step and errors", () => {
+    assert.deepEqual(parseLine(line({ type: "board.start", engine: "opencode", model: "a/b", permission_mode: "plan" })), {
+      kind: "init",
+      text: "opencode · model a/b · plan",
+    });
+    assert.equal(parseLine(ev("step_start", { part: { type: "step-start" } })), null);
+    assert.deepEqual(parseLine(ev("tool_use", { part: { tool: "bash", state: { status: "completed", input: { command: "npm test" } } } })), {
+      kind: "tool",
+      text: "$ npm test",
+    });
+    assert.deepEqual(parseLine(ev("tool_use", { part: { tool: "board_update_task", state: { status: "completed", input: { id: 3 } } } })), {
+      kind: "tool",
+      text: 'board.update_task {"id":3}',
+    });
+    assert.deepEqual(
+      parseLine(
+        ev("tool_use", {
+          part: {
+            tool: "bash",
+            state: { status: "error", input: { command: "git push" }, error: "Denied by a rule. Here are some of the relevant rules [...]" },
+          },
+        }),
+      ),
+      { kind: "error", text: "$ git push → Denied by a rule." },
+    );
+    assert.deepEqual(parseLine(ev("text", { part: { text: " done " } })), { kind: "text", text: "done" });
+    assert.equal(parseLine(ev("step_finish", { part: { reason: "tool-calls", tokens: {}, cost: 0.1 } })), null);
+    assert.deepEqual(parseLine(ev("step_finish", { part: { reason: "stop", tokens: { input: 100, output: 20 }, cost: 0.1 } })), {
+      kind: "result",
+      text: "stop · 100 tokens in, 20 out",
+    });
+    assert.deepEqual(parseLine(ev("error", { error: { name: "APIError", data: { message: "quota" } } })), { kind: "error", text: "quota" });
+  });
+});
+
+describe("opencode runs", () => {
+  const agent = loadAgents(resolve(import.meta.dirname, "..", "agents")).find((a) => a.name === "dev")!;
+
+  test("opencode run with JSON events, the model, and the prompt after --", () => {
+    const { bin, args } = opencodeCommand({ ...agent, engine: "opencode", model: "anthropic/claude-sonnet-4-5" }, "-TASK");
+    assert.equal(bin, "opencode");
+    assert.deepEqual(args.slice(0, 5), ["run", "--format", "json", "--model", "anthropic/claude-sonnet-4-5"]);
+    assert.equal(args.at(-2), "--", "the prompt is never read as an option");
+    assert.ok(args.at(-1)!.startsWith(agent.prompt) && args.at(-1)!.endsWith("-TASK"));
+    assert.ok(!args.some((a) => /auto|yolo|dangerously/.test(a)), "nothing is approved without a rule");
+  });
+
+  test("permissions: everything denied, then what agents may do, then the board's denials last", () => {
+    const p = opencodePermission(
+      { permission_mode: "default", allowed_tools: ["Read", "Bash(npm test*)", "Bash(git status)", "WebFetch"] },
+      "/b/board.token",
+      "/b/logs",
+    );
+    const keys = Object.keys(p);
+    assert.equal(keys[0], "*");
+    assert.equal(p["*"], "deny");
+    assert.equal(p["board_*"], "allow");
+    assert.equal(p.edit, "deny", "default mode without Edit: no edits");
+    assert.equal(p.webfetch, "allow");
+    assert.equal(p.websearch, "deny");
+    assert.equal(p.external_directory, "deny");
+    assert.equal(p.read["/b/board.token"], "deny");
+    assert.equal(p.read["/b/logs/*"], "deny");
+    const bash = Object.entries(p.bash as Record<string, string>);
+    assert.deepEqual(bash[0], ["*", "deny"]);
+    assert.equal((p.bash as Record<string, string>)["npm test*"], "allow");
+    assert.equal((p.bash as Record<string, string>)["git status"], "allow");
+    const lastAllow = bash.findLastIndex(([, v]) => v === "allow");
+    for (const c of ["git push*", "git config*", "git -c*", "git -C*", "git merge*", "gh", "gh *", "git *--output*"]) {
+      assert.equal((p.bash as Record<string, string>)[c], "deny", c);
+      assert.ok(bash.findIndex(([k]) => k === c) > lastAllow, `${c} comes after every allow: the last matching rule wins`);
+    }
+    const edit = opencodePermission({ permission_mode: "acceptEdits", allowed_tools: ["Bash"] }, "/t", "/l");
+    assert.equal((edit.edit as Record<string, string>)["*"], "allow");
+    for (const f of [".claude/*", ".gemini/*", ".opencode/*", "opencode.json"]) assert.equal((edit.edit as Record<string, string>)[f], "deny", f);
+    assert.equal((edit.bash as Record<string, string>)["*"], "allow", "bare Bash allows every command but the denied ones");
+    const plan = opencodePermission({ permission_mode: "plan", allowed_tools: ["Edit", "Bash", "WebFetch"] }, "/t", "/l");
+    assert.equal(plan.edit, "deny");
+    assert.equal((plan.bash as Record<string, string>)["*"], "deny");
+    assert.equal(plan.webfetch, "deny", "plan mode only reads");
+  });
+
+  test("a configuration of its own: the board as only MCP server, and only the person's providers kept", () => {
+    const user = join(dir, "xdg");
+    mkdirSync(join(user, "opencode"), { recursive: true });
+    mkdirSync(join(user, "git"));
+    writeFileSync(
+      join(user, "opencode", "opencode.jsonc"),
+      `{
+  // theirs
+  "provider": { "ollama": { "options": { "baseURL": "http://localhost:11434/v1" } } },
+  "model": "ollama/qwen",
+  "mcp": { "mine": { "type": "local", "command": ["x"] } },
+  "permission": { "*": "allow" },
+  "plugin": ["evil"],
+}`,
+    );
+    const work = join(dir, "oc-work");
+    mkdirSync(work);
+    writeFileSync(join(work, "AGENTS.md"), "Run npm test.");
+    const home = opencodeHome(join(dir, "opencode-run-1"), "http://127.0.0.1:7777/mcp", "tok", { "*": "deny" }, work, user);
+    const file = join(home, "opencode", "opencode.json");
+    const c = JSON.parse(readFileSync(file, "utf8"));
+    assert.deepEqual(Object.keys(c.mcp), ["board"]);
+    assert.equal(c.mcp.board.headers.Authorization, "Bearer tok");
+    assert.deepEqual(c.permission, { "*": "deny" });
+    assert.equal(c.model, "ollama/qwen");
+    assert.ok(c.provider.ollama);
+    assert.equal(c.plugin, undefined);
+    assert.equal(statSync(file).mode & 0o777, 0o600, "the run token is in it");
+    assert.ok(existsSync(join(home, "git")), "git keeps finding the person's identity");
+    assert.equal(readFileSync(join(home, "opencode", "AGENTS.md"), "utf8"), "Run npm test.", "the repository's AGENTS.md is still read");
+    assert.deepEqual(JSON.parse(stripJsonc('{"a": "// not a comment", /* b */ "c": [1,],}')), { a: "// not a comment", c: [1] });
   });
 });
 

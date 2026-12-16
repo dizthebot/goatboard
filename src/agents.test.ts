@@ -34,7 +34,11 @@ describe("engines", () => {
     assert.equal(g.engine, "gemini");
     assert.equal(g.sandbox, undefined, "sandbox only applies to codex");
     assert.equal(g.max_budget_usd, undefined, "gemini has no spend limit");
-    assert.throws(() => validateAgent({ name: "x1", engine: "opencode" as "codex" }), /engine/);
+    const o = validateAgent({ name: "x1", engine: "opencode", model: "ollama/qwen2.5-coder:7b", max_budget_usd: 2 });
+    assert.equal(o.model, "ollama/qwen2.5-coder:7b");
+    assert.equal(o.max_budget_usd, 2, "the board enforces opencode's spend limit");
+    assert.throws(() => validateAgent({ name: "x1", engine: "opencode", model: "sonnet" }), /provider\/model/);
+    assert.throws(() => validateAgent({ name: "x1", engine: "aider" as "codex" }), /engine/);
     assert.throws(() => validateAgent({ name: "x1", engine: "codex", sandbox: "danger-full-access" as "read-only" }), /sandbox/);
   });
 
@@ -61,7 +65,7 @@ describe("engines", () => {
       assert.match(serializeAgent(validateAgent({ name: "sc", can_import_findings: true })), /\ncan_import_findings: true\n/);
       assert.doesNotMatch(serializeAgent(validateAgent({ name: "sc" })), /can_import_findings/);
       writeFileSync(join(d, "bad.md"), "---\nname: bad\nengine: codex\nsandbox: danger-full-access\n---\n");
-      writeFileSync(join(d, "odd.md"), "---\nname: odd\nengine: opencode\n---\n");
+      writeFileSync(join(d, "odd.md"), "---\nname: odd\nengine: aider\n---\n");
       assert.deepEqual(
         loadAgents(d).map((x) => x.name),
         ["cx"],

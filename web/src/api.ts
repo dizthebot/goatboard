@@ -146,7 +146,7 @@ export interface AgentConfig {
   scope?: "all" | "findings";
   /** may hand the board a scanner's report about the task it works on (board.import_findings) */
   can_import_findings?: boolean;
-  engine: "claude" | "codex" | "gemini";
+  engine: "claude" | "codex" | "gemini" | "opencode";
   model?: string;
   sandbox?: "read-only" | "workspace-write";
   permission_mode: "default" | "acceptEdits" | "plan";
