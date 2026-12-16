@@ -47,6 +47,7 @@
           "guides/custom-agents",
           "guides/running-agents",
           "guides/pull-requests",
+          "guides/notifications",
           "guides/security-findings",
           "guides/security-gate",
           "guides/audit-and-metrics",

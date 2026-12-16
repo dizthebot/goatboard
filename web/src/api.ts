@@ -211,6 +211,29 @@ export interface InboxItem extends Message {
   task_needs_security?: number;
 }
 
+export const NOTIFY_KINDS = ["needs_you", "merge_approval", "blocked", "budget"] as const;
+export type NotifyKind = (typeof NOTIFY_KINDS)[number];
+
+/** A notification from the board (src/notify.ts), sent live as the `notification` event. */
+export interface BoardNotification {
+  kind: NotifyKind | "test";
+  task_id: number | null;
+  title: string | null;
+  actor: string;
+  text: string;
+  url: string;
+  created_at: number;
+  spent?: number;
+  budget?: number;
+}
+
+export interface NotifySettings {
+  kinds: Record<NotifyKind, boolean>;
+  /** where the webhook goes, never its whole URL */
+  webhook: { url: string; format: "slack" | "discord" | "json" } | null;
+  last_delivery: { at: number; ok: boolean; error?: string } | null;
+}
+
 async function req<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(path, {
     method,
@@ -238,6 +261,10 @@ export const api = {
   runner: () => req<RunnerState>("GET", "/api/runner"),
   setRunner: (p: Partial<RunnerState>) => req<RunnerState>("PATCH", "/api/runner", p),
   stopAll: () => req<void>("POST", "/api/runner/stop-all"),
+  notifications: () => req<NotifySettings>("GET", "/api/notifications"),
+  setNotifications: (p: { kinds?: Partial<Record<NotifyKind, boolean>>; webhook_url?: string | null }) =>
+    req<NotifySettings>("PATCH", "/api/notifications", p),
+  testNotification: () => req<{ ok: boolean; error?: string; skipped?: boolean }>("POST", "/api/notifications/test"),
   runs: (taskId: number) => req<Run[]>("GET", `/api/runs?task=${taskId}`),
   runLog: (id: number) => req<LogLine[]>("GET", `/api/runs/${id}/log`),
   killRun: (id: number) => req<void>("POST", `/api/runs/${id}/kill`),

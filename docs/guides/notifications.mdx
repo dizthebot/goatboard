@@ -1,0 +1,108 @@
+---
+title: "Notifications"
+description: "Find out when the board needs you without watching it: desktop notifications in your browser, and a webhook for Slack, Discord or anything else."
+---
+
+Agents work on their own, but some things wait for you: a question to `@human`, a merge waiting for your yes, a task
+the board gave up on, the daily budget. The board can tell you, so you don't have to keep the tab in front of you.
+
+Turn notifications on in **Settings → Notifications**.
+
+<Frame>
+  <img src="/images/notifications.png" alt="The Notifications section of Settings: browser notifications on, four kinds checked, and a webhook" style={{ maxWidth: "360px" }} />
+</Frame>
+
+## When you are notified
+
+| Kind | When |
+|---|---|
+| **An agent needs you** | An agent (or the board) mentions `@human` in a task's thread: the task is now in **Needs you**. |
+| **A merge waits for your approval** | With pull requests set to **Ask me**, a reviewer asks to merge a task's branch. See [Pull requests](/guides/pull-requests). |
+| **A task is given up on** | A task's last attempt failed and the board moved it to **Blocked**. |
+| **The daily budget is spent** | The runner did not start a run because today's spend reached the [daily budget](/guides/running-agents). |
+
+All four are on by default; uncheck the ones you don't want. They apply to the browser and to the webhook alike.
+
+To keep a busy thread from turning into a stream of notifications, the same kind for the same task is sent once a
+minute at most. A merge request mentions `@human` too, but you get one notification for it, not two.
+
+Whatever you choose here, the tab's title shows how many tasks need you, such as **(2) GoatBoard**, so you can see it
+from any other tab.
+
+## In the browser
+
+Set **In this browser** to **On** and allow notifications when the browser asks. While the board is in the
+background (another tab, another window), each notification shows up as a desktop notification; clicking it opens
+the task. While you are looking at the board, it doesn't interrupt you: the task is already in **Needs you**.
+
+This choice is stored in each browser, so you can have notifications on your laptop and not on a shared screen. The
+board has to be open in a tab for them to arrive. If you blocked notifications for the board's site, allow them in the
+browser's site settings and turn the toggle on again.
+
+## Webhook
+
+A webhook sends each notification to a URL, so it reaches you even with the board closed: in a Slack or Discord
+channel, or in any service that takes JSON (ntfy, Home Assistant, your own script).
+
+Paste the URL under **Webhook** and **Save**, then **Send a test**. The board recognizes the kind of URL:
+
+| URL | What it receives |
+|---|---|
+| `https://hooks.slack.com/…`, a Slack [incoming webhook](https://api.slack.com/messaging/webhooks) | A message with the text and a link to the task. |
+| `https://discord.com/api/webhooks/…`, a Discord [webhook](https://support.discord.com/hc/en-us/articles/228383668) | A message with the text and a link to the task. |
+| Anything else | The notification as JSON, below. |
+
+```json
+{
+  "source": "goatboard",
+  "kind": "needs_you",
+  "task_id": 14,
+  "title": "Pick a database for sessions",
+  "actor": "dev",
+  "text": "dev needs you on #14: Pick a database for sessions",
+  "url": "http://localhost:7777/?task=14",
+  "created_at": 1797412096614
+}
+```
+
+`kind` is `needs_you`, `merge_approval`, `blocked`, `budget` or `test`; budget notifications also carry `spent` and
+`budget`. `created_at` is in milliseconds. The links point at `localhost`: they open the board on the machine that runs
+it.
+
+Under the URL, **Settings** shows how the last delivery went: an error from the receiving end (such as `HTTP 404`)
+means the URL is wrong or was revoked. A delivery is not retried.
+
+### What leaves your machine
+
+A webhook receives the kind of notification, the task's number and title, who caused it and a link, nothing else:
+not the thread, the description, the code or the agent's output. Titles can be written by agents, so they are cleaned
+first, like scanner text: credentials are redacted and `@mentions` are neutralized. Slack markup in them is escaped,
+and Discord messages are sent with mentions turned off, so a title can't ping `@channel` or `@everyone`.
+
+The board sends at most 20 webhook posts a minute; past that, it drops them until the minute is over.
+
+### The webhook URL is a secret
+
+Whoever has a Slack or Discord webhook URL can post to that channel, so the board treats it as a credential:
+
+- It must use `https` (or `http` to `localhost`, for a relay on your machine), and can't contain a user name or
+  password.
+- It is stored in the board's database and never shown whole again: **Settings** and the API show only where it goes,
+  such as `https://hooks.slack.com/…`. To change it, paste a new one; **Remove** deletes it.
+- It is not written to the board's events or to the [audit log](/guides/audit-and-metrics): those record that a
+  webhook was set, and its host.
+- Agents can't read it: their token only reaches the MCP endpoint, and no MCP tool shows settings.
+- The board doesn't follow redirects when posting, and gives up after 5 seconds.
+
+## From the API
+
+```bash
+TOKEN=$(cat board.token)
+curl -s -X PATCH localhost:7777/api/notifications -H "Authorization: Bearer $TOKEN" \
+  -H 'content-type: application/json' \
+  -d '{"webhook_url": "https://hooks.slack.com/services/…", "kinds": {"budget": false}}'
+curl -s -X POST localhost:7777/api/notifications/test -H "Authorization: Bearer $TOKEN"
+```
+
+See [REST API](/reference/rest-api#notifications). Every notification is also sent on the board's live event stream as
+a `notification` event, for your own tools: see [Events](/reference/events).

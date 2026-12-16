@@ -34,7 +34,7 @@ An event looks like this:
 | `task.updated` | A task's fields or status changed. | `before` and `after`, both full tasks. |
 | `task.deleted` | A task was deleted (one event per deleted task). | Empty. |
 | `task.claimed` | An agent claimed a task. | The task. |
-| `task.released` | A claim was released without finishing: failed run, lost run, workdir error. | `agent` and the `status` the task went back to. |
+| `task.released` | A claim was released without finishing: failed run, lost run, workdir error. | `agent`, the `status` the task went back to, and `gave_up`: `true` when that was its last attempt and it went to `blocked`. |
 | `task.lease_expired` | A claim's lease ran out. | Empty. |
 | `task.handled` | The task was marked as handled in *Needs you*. | Empty. |
 | `task.pr` | The board recorded the pull request of a top-level task's branch. | `pr_url`. |
@@ -48,5 +48,6 @@ An event looks like this:
 | `run.ended` | A run ended. | The run, with its status and cost. |
 | `run.output` | A run printed something. **Live only, never stored.** | `run_id`, `task_id`, `kind` and `text`, as in a run's log. |
 | `agent.updated` | An agent started or finished working, or was created, edited or deleted. | `status`, or `name` for editor changes. |
-| `settings.updated` | The runner's settings changed. | `key` and `value`. |
+| `settings.updated` | The runner's or the notifications' settings changed. | `key` and `value`. For `notifications`, the webhook only by its host, never its URL. |
 | `runner.budget_reached` | The runner did not start work because of the daily budget. At most once every 10 minutes. | `spent` and `budget`. |
+| `notification` | Something needs the person: see [Notifications](/guides/notifications). **Live only, never stored.** | `kind` (`needs_you`, `merge_approval`, `blocked`, `budget` or `test`), `task_id`, `title`, `actor`, `text`, `url` and `created_at`; `spent` and `budget` for `budget`. |

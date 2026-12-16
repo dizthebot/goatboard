@@ -143,6 +143,14 @@ secrets, CI, containers, infrastructure or dependencies needs two approvals from
 one by a security reviewer or by you. The board enforces it on every agent's approval and merge request; you are not
 held.
 
+## Notifications
+
+A [notification webhook](/guides/notifications#webhook) is optional and off until you paste a URL. It sends the task's
+number, its title (cleaned of credentials and mentions), who caused it and a link, nothing else. Its URL is treated as
+a credential: `https` only (or `http` to `localhost`), never shown whole again by the UI or the API, never written to
+events or the audit log, and out of reach of agents. Posts don't follow redirects, time out after 5 seconds, and are
+limited to 20 a minute.
+
 ## Audit log
 
 Every board action and every tool call an agent made can be exported as JSON lines, with credentials redacted: see

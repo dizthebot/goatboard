@@ -1,5 +1,5 @@
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from "react";
-import type { PrMode, Run, Status } from "./api.ts";
+import type { BoardNotification, NotifyKind, PrMode, Run, Status } from "./api.ts";
 
 export type Lang = "es" | "en";
 export type ThemePref = "system" | "light" | "dark";
@@ -113,6 +113,47 @@ const es = {
       : "Apagada: una revisión basta, como siempre.",
   sensitivePaths: "Rutas sensibles",
   sensitivePathsHint: "Un glob por línea, en minúsculas.",
+  notifications: "Avisos",
+  browserNotify: "En este navegador",
+  browserNotifyHint: (state: "on" | "off" | "denied" | "unsupported") =>
+    ({
+      on: "Te avisa con una notificación del sistema cuando el tablero está en segundo plano.",
+      off: "Actívalo para enterarte sin tener el tablero delante.",
+      denied: "El navegador bloquea las notificaciones de este sitio: permítelas en los ajustes del sitio.",
+      unsupported: "Este navegador no admite notificaciones.",
+    })[state],
+  notifyWhen: "Avisar cuando",
+  notifyKind: {
+    needs_you: "Un agente te necesita",
+    merge_approval: "Un merge espera tu aprobación",
+    blocked: "Una tarea se queda bloqueada",
+    budget: "Se gasta el presupuesto diario",
+  } as Record<NotifyKind, string>,
+  webhook: "Webhook",
+  webhookHint:
+    "Slack, Discord o cualquier URL que acepte JSON. Recibe el número, el título y un enlace a la tarea, nada más. La URL se guarda en este equipo y no se vuelve a mostrar entera.",
+  webhookSet: (where: string, format: string) => `Enviando a ${where} (${format})`,
+  remove: "Quitar",
+  sendTest: "Enviar prueba",
+  lastDelivery: (ok: boolean, error?: string) => (ok ? "Último envío: correcto" : `Último envío: falló (${error ?? "error"})`),
+  testSent: (webhook: boolean): string => (webhook ? "Prueba enviada." : "Prueba enviada al navegador (no hay webhook)."),
+  notifyTitle: {
+    needs_you: "Te necesitan",
+    merge_approval: "Merge pendiente de tu aprobación",
+    blocked: "Tarea bloqueada",
+    budget: "Presupuesto diario gastado",
+    test: "GoatBoard",
+  } as Record<BoardNotification["kind"], string>,
+  notifyBody: (n: BoardNotification) =>
+    n.kind === "test"
+      ? "Los avisos funcionan."
+      : n.kind === "budget"
+        ? `$${n.spent?.toFixed(2)} de $${n.budget?.toFixed(2)}: los agentes no empiezan nada más hoy.`
+        : n.kind === "needs_you"
+          ? `${n.actor} en #${n.task_id}: ${n.title ?? ""}`
+          : n.kind === "blocked"
+            ? `#${n.task_id} ${n.title ?? ""}: ${n.actor === "system" ? "se agotaron los intentos" : n.actor}`
+            : `#${n.task_id} ${n.title ?? ""}`,
   gateLabel: "Doble llave",
   gateFiles: (files: string, more: number) => `Toca ${files}${more ? ` y ${more} más` : ""}`,
   gateKeys: (review: string | null, security: string | null) =>
@@ -457,6 +498,47 @@ const en: Dict = {
       : "Off: one review is enough, as always.",
   sensitivePaths: "Sensitive paths",
   sensitivePathsHint: "One glob per line, lowercase.",
+  notifications: "Notifications",
+  browserNotify: "In this browser",
+  browserNotifyHint: (state: "on" | "off" | "denied" | "unsupported") =>
+    ({
+      on: "You get a desktop notification when the board is in the background.",
+      off: "Turn it on to hear about it without the board in front of you.",
+      denied: "The browser blocks notifications from this site: allow them in its site settings.",
+      unsupported: "This browser does not support notifications.",
+    })[state],
+  notifyWhen: "Notify when",
+  notifyKind: {
+    needs_you: "An agent needs you",
+    merge_approval: "A merge waits for your approval",
+    blocked: "A task is given up on",
+    budget: "The daily budget is spent",
+  },
+  webhook: "Webhook",
+  webhookHint:
+    "Slack, Discord or any URL that takes JSON. It gets the task's number, title and a link, nothing else. The URL stays on this machine and is never shown whole again.",
+  webhookSet: (where: string, format: string) => `Sending to ${where} (${format})`,
+  remove: "Remove",
+  sendTest: "Send a test",
+  lastDelivery: (ok: boolean, error?: string) => (ok ? "Last delivery: ok" : `Last delivery: failed (${error ?? "error"})`),
+  testSent: (webhook: boolean) => (webhook ? "Test sent." : "Test sent to the browser (no webhook)."),
+  notifyTitle: {
+    needs_you: "Needs you",
+    merge_approval: "Merge waiting for your approval",
+    blocked: "Task blocked",
+    budget: "Daily budget spent",
+    test: "GoatBoard",
+  },
+  notifyBody: (n: BoardNotification) =>
+    n.kind === "test"
+      ? "Notifications work."
+      : n.kind === "budget"
+        ? `$${n.spent?.toFixed(2)} of $${n.budget?.toFixed(2)}: agents start nothing else today.`
+        : n.kind === "needs_you"
+          ? `${n.actor} on #${n.task_id}: ${n.title ?? ""}`
+          : n.kind === "blocked"
+            ? `#${n.task_id} ${n.title ?? ""}: ${n.actor === "system" ? "out of attempts" : n.actor}`
+            : `#${n.task_id} ${n.title ?? ""}`,
   gateLabel: "Two keys",
   gateFiles: (files, more) => `Changes ${files}${more ? ` and ${more} more` : ""}`,
   gateKeys: (review, security) =>

@@ -787,6 +787,9 @@ code {
   bottom: 50px;
   z-index: 30;
   width: 330px;
+  /* tall enough for every section on a small screen: it scrolls */
+  max-height: calc(100vh - 70px);
+  overflow-y: auto;
   padding: 6px 14px 14px;
   border-radius: 12px;
   background: var(--raised);
@@ -2491,6 +2494,54 @@ code {
 .pill.verified {
   color: var(--ok, #2f9e5b);
   background: color-mix(in oklab, var(--ok, #2f9e5b) 14%, transparent);
+}
+/* notifications: which kinds, and the webhook */
+.set-kinds,
+.set-webhook {
+  display: grid;
+  gap: 8px;
+  padding-top: 10px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+.set-kinds .check {
+  margin-top: 0;
+  font-size: 12.5px;
+}
+.set-webhook-form {
+  display: flex;
+  gap: 6px;
+}
+.set-webhook-form input {
+  flex: 1;
+  min-width: 0;
+  font-size: 11.5px;
+  padding: 5px 8px;
+  border: 1px solid var(--line-2);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--text);
+  outline: 0;
+}
+.set-webhook-now {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.set-webhook-now .set-hint {
+  padding-top: 0;
+}
+.link-btn {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent, var(--text));
+  white-space: nowrap;
+}
+.link-btn:hover {
+  text-decoration: underline;
 }
 .set-paths {
   margin-top: 10px;

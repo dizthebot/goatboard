@@ -30,8 +30,12 @@ The runner's settings are stored in the database and changed from **Settings** i
 | `security_gate` | `false` | Two keys (a review and a security review) for top-level tasks whose branch changes a sensitive file. See [Security gate](/guides/security-gate). |
 | `sensitive_paths` | a list of globs | What counts as sensitive for the gate: up to 200 globs, matched in lowercase. |
 
-Interface preferences are stored in the browser (`localStorage`): `lang`, `theme`, `hideDone` and `lastWorkdir`, the
-last working directory used in the New task dialog. Without a saved choice, the language follows the browser and the
+[Notifications](/guides/notifications) are stored in the database too, as the `notifications` setting, and changed
+from **Settings** or with `PATCH /api/notifications`: which `kinds` to send (all four by default) and an optional
+`webhook_url`, which the API never shows whole.
+
+Interface preferences are stored in the browser (`localStorage`): `lang`, `theme`, `hideDone`, `notify` (whether this
+browser shows desktop notifications) and `lastWorkdir`, the last working directory used in the New task dialog. Without a saved choice, the language follows the browser and the
 theme follows the system.
 
 ## Files

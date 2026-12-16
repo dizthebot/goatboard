@@ -39,6 +39,7 @@ src/
 ├── findings.ts    # Scanner reports (SARIF, OCSF, trufflehog, Nuclei) into tasks; verification; metrics
 ├── gate.ts        # Security gate: sensitive files, two keys from two reviewers
 ├── audit.ts       # Audit log export (JSONL), redacted
+├── notify.ts      # Notifications: what needs the person, live `notification` events, the webhook
 ├── cli.ts         # `board` CLI over the REST API
 └── *.test.ts      # Tests next to the code
 agents/            # The agents the runner launches (planner, dev, reviewer)
@@ -71,6 +72,9 @@ make test
 - Scanner reports (`findings.ts`) are untrusted: never store a secret (only an
   HMAC of it), drop snippets, requests and responses, and pass every text
   through `clean()`. Findings become tasks through `createTask`, nothing else.
+- The notification webhook URL is a credential: never return it whole, never
+  put it in an event (`setSetting`'s `shown`), and send a webhook nothing but
+  the kind, the task's id and `clean()`ed title, the actor and a link.
 - The server only listens on 127.0.0.1 and rejects other `Host` headers. Do not
   loosen that: the API can start processes on this machine.
 - Tests that import `db.ts` set `process.env.BOARD_DB` to a temporary file

@@ -6,12 +6,15 @@ import {
   ago,
   api,
   type BoardEvent,
+  type BoardNotification,
   duration,
   type Finding,
   type FindingMetrics,
   type ImportResult,
   type InboxItem,
   type LogLine,
+  NOTIFY_KINDS,
+  type NotifySettings,
   type PrMode,
   type Run,
   type RunnerState,
@@ -79,6 +82,10 @@ function useBoard() {
       setTick((n) => n + 1);
       schedule();
     };
+    // a notification (src/notify.ts) changes nothing on the board: the App decides whether to show it
+    es.addEventListener("notification", (msg: MessageEvent) =>
+      window.dispatchEvent(new CustomEvent("board-notification", { detail: (JSON.parse(msg.data) as BoardEvent).payload })),
+    );
     for (const type of [
       "task.created",
       "task.updated",
@@ -494,6 +501,28 @@ export default function App() {
   const { t: L } = usePrefs();
   const [openId, setOpenId] = useState<number | null>(() => Number(new URLSearchParams(location.search).get("task")) || null);
   const [view, setView] = useState<View>({ kind: "all" });
+
+  // what needs you, in the tab's title: seen from any other tab
+  useEffect(() => {
+    document.title = b.inbox.length ? `(${b.inbox.length}) GoatBoard` : "GoatBoard";
+  }, [b.inbox.length]);
+
+  // a desktop notification when the board needs you and is not in front of you (turned on per browser, in Settings)
+  useEffect(() => {
+    const on = (e: Event) => {
+      const n = (e as CustomEvent<BoardNotification>).detail;
+      if (browserNotifyState() !== "on") return;
+      if (n.kind !== "test" && document.visibilityState === "visible" && document.hasFocus()) return;
+      const note = new Notification(L.notifyTitle[n.kind], { body: L.notifyBody(n), tag: `${n.kind}-${n.task_id ?? ""}` });
+      note.onclick = () => {
+        window.focus();
+        if (n.task_id) setOpenId(n.task_id);
+        note.close();
+      };
+    };
+    window.addEventListener("board-notification", on);
+    return () => window.removeEventListener("board-notification", on);
+  }, [L]);
   const [creating, setCreating] = useState<Partial<Task> | null>(null);
   const [importing, setImporting] = useState(false);
   const [palette, setPalette] = useState(false);
@@ -1100,9 +1129,119 @@ function Settings({ r, guard }: { r: RunnerState | null; guard: Guard }) {
               )}
             </>
           )}
+          <NotificationSettings guard={guard} />
         </div>
       )}
     </div>
+  );
+}
+
+/** Desktop notifications in this browser: on only if the person turned them on here and the browser allows them. */
+function browserNotifyState(): "on" | "off" | "denied" | "unsupported" {
+  if (!("Notification" in window)) return "unsupported";
+  if (Notification.permission === "denied") return "denied";
+  return localStorage.getItem("notify") === "1" && Notification.permission === "granted" ? "on" : "off";
+}
+
+function NotificationSettings({ guard }: { guard: Guard }) {
+  const { t: L } = usePrefs();
+  const [s, setS] = useState<NotifySettings | null>(null);
+  const [browser, setBrowser] = useState(browserNotifyState);
+  const [url, setUrl] = useState("");
+  const [tested, setTested] = useState<string | null>(null);
+  useEffect(() => {
+    api.notifications().then(setS, () => {});
+  }, []);
+  const save = (p: Parameters<typeof api.setNotifications>[0]) =>
+    guard(
+      api.setNotifications(p).then((next) => {
+        setS(next);
+        setTested(null);
+        if ("webhook_url" in p) setUrl("");
+      }),
+    );
+  const setBrowserOn = async (on: boolean) => {
+    if (on && Notification.permission !== "granted") await Notification.requestPermission();
+    localStorage.setItem("notify", on ? "1" : "0");
+    setBrowser(browserNotifyState());
+  };
+  const test = () =>
+    guard(
+      api.testNotification().then((r) => {
+        setTested(r.skipped ? L.testSent(false) : r.ok ? L.testSent(true) : L.lastDelivery(false, r.error));
+        api.notifications().then(setS, () => {});
+      }),
+    );
+  if (!s) return null;
+  return (
+    <>
+      <div className="set-section">{L.notifications}</div>
+      <div className="set-row">
+        <span>{L.browserNotify}</span>
+        <div className="seg">
+          {[false, true].map((on) => (
+            <button
+              type="button"
+              key={String(on)}
+              aria-pressed={(browser === "on") === on}
+              className={(browser === "on") === on ? "on" : ""}
+              disabled={on && (browser === "denied" || browser === "unsupported")}
+              onClick={() => setBrowserOn(on)}
+            >
+              {on ? L.on : L.off}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="set-hint">{L.browserNotifyHint(browser)}</div>
+      <div className="set-kinds">
+        <span>{L.notifyWhen}</span>
+        {NOTIFY_KINDS.map((k) => (
+          <label key={k} className="check">
+            <input type="checkbox" checked={s.kinds[k]} onChange={(e) => save({ kinds: { [k]: e.target.checked } })} />
+            {L.notifyKind[k]}
+          </label>
+        ))}
+      </div>
+      <div className="set-webhook">
+        <span>{L.webhook}</span>
+        {s.webhook && (
+          <div className="set-webhook-now">
+            <span className="mono">{L.webhookSet(s.webhook.url, s.webhook.format)}</span>
+            <button type="button" className="link-btn" onClick={() => save({ webhook_url: null })}>
+              {L.remove}
+            </button>
+          </div>
+        )}
+        <form
+          className="set-webhook-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (url.trim()) save({ webhook_url: url.trim() });
+          }}
+        >
+          <input
+            className="mono"
+            type="url"
+            placeholder="https://hooks.slack.com/services/…"
+            value={url}
+            autoComplete="off"
+            spellCheck={false}
+            onChange={(e) => setUrl(e.target.value)}
+          />
+          <button type="submit" className="btn" disabled={!url.trim()}>
+            {L.save}
+          </button>
+        </form>
+        <span className="set-hint">{L.webhookHint}</span>
+        <div className="set-webhook-now">
+          <button type="button" className="link-btn" onClick={test}>
+            {L.sendTest}
+          </button>
+          <span className="set-hint">{tested ?? (s.last_delivery && L.lastDelivery(s.last_delivery.ok, s.last_delivery.error))}</span>
+        </div>
+      </div>
+    </>
   );
 }
 

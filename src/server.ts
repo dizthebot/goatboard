@@ -13,6 +13,7 @@ import * as findings from "./findings.ts";
 import { approveAsPerson } from "./gate.ts";
 import { approveMerge, cancelMerge, requestMerge } from "./github.ts";
 import { handleMcp } from "./mcp.ts";
+import * as notify from "./notify.ts";
 import * as runner from "./runner.ts";
 
 const app = new Hono<{ Variables: { caller: Caller } }>();
@@ -252,6 +253,11 @@ app.patch("/api/runner", async (c) => {
   });
   return c.json(next);
 });
+// ---------- notifications ----------
+app.get("/api/notifications", (c) => c.json(notify.getNotifySettings()));
+app.patch("/api/notifications", async (c) => c.json(notify.setNotifySettings(await c.req.json())));
+app.post("/api/notifications/test", async (c) => c.json(await notify.sendTest()));
+
 app.post("/api/runner/stop-all", (c) => {
   runner.setSettings({ enabled: false });
   runner.killAll();
@@ -300,4 +306,5 @@ serve({ fetch: app.fetch, port, hostname: "127.0.0.1" }, () => {
   console.log(`GoatBoard on http://localhost:${port}`);
   console.log(`Open http://localhost:${port}/?token=${BOARD_TOKEN} to sign the browser in (once per browser).`);
   runner.startRunner(port);
+  notify.startNotifications(`http://localhost:${port}`);
 });

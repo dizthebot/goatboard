@@ -143,6 +143,16 @@ A run has `id`, `task_id`, `agent`, `kind` (`work`, `review` or `mention`), `sta
 `killed` or `timeout`), `pid`, `workdir`, `log_path`, `session_id`, `cost_usd`, `exit_code`, `summary` (the first
 2,000 characters of the final result, or the reason it could not start), `started_at` and `ended_at`.
 
+## Notifications
+
+| Method | Path | |
+|---|---|---|
+| `GET` | `/api/notifications` | `kinds` (`needs_you`, `merge_approval`, `blocked` and `budget`, each `true` or `false`), `webhook` (`{ url, format }`, with only the URL's scheme and host, or `null`) and `last_delivery` (`{ at, ok, error? }` or `null`). |
+| `PATCH` | `/api/notifications` | Change `kinds` (any of them) or `webhook_url`: an `https` URL (or `http` to `localhost`) of at most 2,000 characters, or `null` or `""` to remove it. Answers like `GET`: the URL is never sent back. |
+| `POST` | `/api/notifications/test` | Send a test notification to the browser and the webhook. `{ ok, error? }`, or `{ ok: true, skipped: true }` without a webhook. |
+
+See [Notifications](/guides/notifications).
+
 ## Other
 
 | Method | Path | |

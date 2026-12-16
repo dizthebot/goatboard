@@ -44,7 +44,8 @@ spending without limit or waiting silently for an answer, is not. GoatBoard give
 - **Scanner findings become work.** Import a report from your scanners and each finding becomes a task for the
   agents, and the next scan verifies the fix. See [For security work](#for-security-work).
 - **You stay in control.** Agents start paused. You set how many run at once and a daily budget, each agent has
-  per-run limits, and any run can be stopped.
+  per-run limits, and any run can be stopped. When an agent needs you, a merge waits for your yes or the budget runs
+  out, the board tells you: a desktop notification, or a message in Slack, Discord or any webhook.
 - **Everything is live and local.** One Node process, a SQLite file and a web UI on `localhost`, in English or Spanish,
   light or dark.
 
@@ -184,7 +185,7 @@ There is also a [REST API](https://goatboard.mintlify.site/reference/rest-api) a
 |---|---|
 | **Get started** | [Introduction](https://goatboard.mintlify.site) · [Quickstart](https://goatboard.mintlify.site/quickstart) |
 | **Concepts** | [How it works](https://goatboard.mintlify.site/concepts/how-it-works) · [Tasks](https://goatboard.mintlify.site/concepts/tasks) · [Agents](https://goatboard.mintlify.site/concepts/agents) · [Mentions](https://goatboard.mintlify.site/concepts/mentions) · [Working directories](https://goatboard.mintlify.site/concepts/working-directories) |
-| **Guides** | [Using the board](https://goatboard.mintlify.site/guides/the-board) · [Custom agents](https://goatboard.mintlify.site/guides/custom-agents) · [Running agents](https://goatboard.mintlify.site/guides/running-agents) · [Pull requests](https://goatboard.mintlify.site/guides/pull-requests) · [Security findings](https://goatboard.mintlify.site/guides/security-findings) · [Security gate](https://goatboard.mintlify.site/guides/security-gate) · [Audit log and metrics](https://goatboard.mintlify.site/guides/audit-and-metrics) · [CLI](https://goatboard.mintlify.site/guides/cli) · [Codex agents](https://goatboard.mintlify.site/guides/codex) · [Gemini CLI agents](https://goatboard.mintlify.site/guides/gemini) · [OpenCode agents](https://goatboard.mintlify.site/guides/opencode) · [Claude Code](https://goatboard.mintlify.site/guides/claude-code) |
+| **Guides** | [Using the board](https://goatboard.mintlify.site/guides/the-board) · [Custom agents](https://goatboard.mintlify.site/guides/custom-agents) · [Running agents](https://goatboard.mintlify.site/guides/running-agents) · [Pull requests](https://goatboard.mintlify.site/guides/pull-requests) · [Notifications](https://goatboard.mintlify.site/guides/notifications) · [Security findings](https://goatboard.mintlify.site/guides/security-findings) · [Security gate](https://goatboard.mintlify.site/guides/security-gate) · [Audit log and metrics](https://goatboard.mintlify.site/guides/audit-and-metrics) · [CLI](https://goatboard.mintlify.site/guides/cli) · [Codex agents](https://goatboard.mintlify.site/guides/codex) · [Gemini CLI agents](https://goatboard.mintlify.site/guides/gemini) · [OpenCode agents](https://goatboard.mintlify.site/guides/opencode) · [Claude Code](https://goatboard.mintlify.site/guides/claude-code) |
 | **Reference** | [Agent files](https://goatboard.mintlify.site/reference/agent-files) · [REST API](https://goatboard.mintlify.site/reference/rest-api) · [MCP tools](https://goatboard.mintlify.site/reference/mcp-tools) · [Events](https://goatboard.mintlify.site/reference/events) · [Configuration](https://goatboard.mintlify.site/reference/configuration) |
 
 The docs live in [`docs/`](docs) and are published at [goatboard.mintlify.site](https://goatboard.mintlify.site) by

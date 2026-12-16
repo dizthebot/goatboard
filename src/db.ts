@@ -615,7 +615,7 @@ export function releaseTask(taskId: number, agent: string, note: string, opts: {
     );
   });
   touchAgent(agent, { status: "idle", current_task: null });
-  emit("task.released", "system", taskId, { agent, status: back });
+  emit("task.released", "system", taskId, { agent, status: back, gave_up: giveUp });
 }
 
 export function setAgentStatus(name: string, status: string, current_task: number | null) {
@@ -811,7 +811,8 @@ export function getSetting<T>(key: string, fallback: T): T {
   return r ? (JSON.parse(r.value) as T) : fallback;
 }
 
-export function setSetting(key: string, value: unknown) {
+/** Stores a setting. `shown` is what the event (and so the audit log) records, for values with a secret in them. */
+export function setSetting(key: string, value: unknown, shown: unknown = value) {
   db.prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(key, JSON.stringify(value));
-  emit("settings.updated", "human", null, { key, value });
+  emit("settings.updated", "human", null, { key, value: shown });
 }
