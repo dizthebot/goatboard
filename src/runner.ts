@@ -149,6 +149,13 @@ function signalRun(proc: ChildProcess, sig: NodeJS.Signals) {
   } catch {}
 }
 
+/**
+ * Most runs at once. Each run is a whole CLI process in its own worktree, often with tests or servers of its own,
+ * and they share one account's rate limits: how many a machine and an account take is the person's call, this only
+ * keeps a typo from starting a hundred.
+ */
+export const MAX_CONCURRENCY = 32;
+
 export interface RunnerSettings {
   enabled: boolean;
   concurrency: number;
@@ -173,6 +180,7 @@ export const setSettings = (patch: Partial<RunnerSettings>) => {
   for (const k of ["concurrency", "daily_budget_usd"] as const) {
     if (patch[k] != null && !Number.isFinite(patch[k])) throw new board.BoardError(`${k} must be a number`);
   }
+  if (patch.concurrency != null) patch.concurrency = Math.max(1, Math.min(MAX_CONCURRENCY, Math.round(patch.concurrency)));
   if (patch.pull_requests != null && !PR_MODES.includes(patch.pull_requests))
     throw new board.BoardError(`pull_requests must be one of: ${PR_MODES.join(", ")}`);
   if (patch.security_gate != null && typeof patch.security_gate !== "boolean") throw new board.BoardError("security_gate must be true or false");

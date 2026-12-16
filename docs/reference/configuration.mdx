@@ -24,7 +24,7 @@ The runner's settings are stored in the database and changed from **Settings** i
 | Setting | Default | |
 |---|---|---|
 | `enabled` | `false` | Whether the runner starts runs. |
-| `concurrency` | `2` | Runs active at once, 1 to 8. |
+| `concurrency` | `2` | Runs active at once, 1 to 32. |
 | `daily_budget_usd` | `10` | No new runs once today's spend reaches it. |
 | `pull_requests` | `off` | `open` pushes a task's branch and opens its pull request when it reaches review; `ask` and `auto` also merge it when an agent allowed to merge asks, after your approval (`ask`) or as soon as its checks pass (`auto`). See [Pull requests](/guides/pull-requests). |
 | `security_gate` | `false` | Two keys (a review and a security review) for top-level tasks whose branch changes a sensitive file. See [Security gate](/guides/security-gate). |

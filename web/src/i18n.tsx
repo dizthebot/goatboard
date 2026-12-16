@@ -38,7 +38,8 @@ const es = {
   nRunning: (n: number) => `${n} en marcha`,
   waitingTasks: "esperando tareas",
   enableToStart: "actívalo para empezar",
-  concurrencyTitle: "Cuántos agentes pueden trabajar a la vez",
+  concurrencyTitle:
+    "Cuántos agentes pueden trabajar a la vez (hasta 32). Cada uno es un proceso con sus tests y servidores, y comparten los límites de tu cuenta: sube poco a poco.",
   atOnce: "A la vez",
   budgetTitle: "Gasto de hoy frente al presupuesto diario (USD)",
   spentOf: (spent: string) => `Hoy $${spent} de $`,
@@ -378,7 +379,8 @@ const en: Dict = {
   nRunning: (n) => `${n} running`,
   waitingTasks: "waiting for tasks",
   enableToStart: "turn it on to start",
-  concurrencyTitle: "How many agents can work at the same time",
+  concurrencyTitle:
+    "How many agents can work at the same time (up to 32). Each is a process with its own tests and servers, and they share your account's rate limits: raise it gradually.",
   atOnce: "At once",
   budgetTitle: "Today's spend vs. daily budget (USD)",
   spentOf: (spent) => `Today $${spent} of $`,

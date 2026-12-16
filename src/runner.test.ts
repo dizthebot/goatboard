@@ -104,6 +104,16 @@ describe("settings", () => {
     setSettings({ security_gate: false });
     setSettings({ pull_requests: "off" });
   });
+
+  test("runs at once: 2 by default, rounded and kept between 1 and 32", () => {
+    assert.equal(getSettings().concurrency, 2);
+    assert.equal(setSettings({ concurrency: 12 }).concurrency, 12, "more than the old limit of 8");
+    assert.equal(setSettings({ concurrency: 100 }).concurrency, 32);
+    assert.equal(setSettings({ concurrency: 0 }).concurrency, 1);
+    assert.equal(setSettings({ concurrency: 3.6 }).concurrency, 4);
+    assert.throws(() => setSettings({ concurrency: Number.NaN }), /concurrency must be a number/);
+    setSettings({ concurrency: 2 });
+  });
 });
 
 describe("mergesHere", () => {

@@ -15,10 +15,16 @@ left it across restarts.
 
 ## Limits
 
-#### At once (concurrency) <span className="text-sm font-normal opacity-60">· 1 to 8 · default 2</span>
+#### At once (concurrency) <span className="text-sm font-normal opacity-60">· 1 to 32 · default 2</span>
 
 How many runs may be active at the same time, across all agents. Each agent runs one thing at a time regardless.
 Set it in **Settings**.
+
+How many your setup takes depends on it, not on the board. Each run is a whole `claude`, `codex`, `gemini` or
+`opencode` process in its own worktree, often with tests, builds or dev servers of its own, and all of them share your
+account's rate limits: too many at once and runs start failing on the provider's limits instead of finishing sooner.
+Codex and Gemini CLI runs report no cost, so the daily budget does not stop them: for agents on those engines, this is
+what limits spending. Raise it a little at a time.
 
 #### Daily budget <span className="text-sm font-normal opacity-60">· USD · default $10</span>
 

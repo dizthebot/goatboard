@@ -25,6 +25,10 @@ import {
   type TaskType,
 } from "./api.ts";
 import { ENGINE_ICONS } from "./engineIcons.tsx";
+
+/** Most runs at once: the same as MAX_CONCURRENCY in src/runner.ts, which the server enforces. */
+const MAX_CONCURRENCY = 32;
+
 import { type Lang, type ThemePref, usePrefs } from "./i18n.tsx";
 
 // ---------------------------------------------------------------- live data
@@ -973,7 +977,8 @@ function Settings({ r, guard }: { r: RunnerState | null; guard: Guard }) {
     { v: "system", icon: Icon.monitor },
     { v: "dark", icon: Icon.moon },
   ];
-  const setConc = (n: number) => guard(api.setRunner({ concurrency: Math.max(1, Math.min(8, n)) }));
+  // the server keeps it between 1 and MAX_CONCURRENCY (runner.ts)
+  const setConc = (n: number) => guard(api.setRunner({ concurrency: Math.max(1, Math.min(MAX_CONCURRENCY, n)) }));
 
   return (
     <div className="settings" ref={ref}>
@@ -1023,7 +1028,7 @@ function Settings({ r, guard }: { r: RunnerState | null; guard: Guard }) {
                     −
                   </button>
                   <b>{r.concurrency}</b>
-                  <button type="button" onClick={() => setConc(r.concurrency + 1)} disabled={r.concurrency >= 8} aria-label="+">
+                  <button type="button" onClick={() => setConc(r.concurrency + 1)} disabled={r.concurrency >= MAX_CONCURRENCY} aria-label="+">
                     +
                   </button>
                 </span>

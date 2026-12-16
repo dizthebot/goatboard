@@ -243,7 +243,8 @@ app.patch("/api/runner", async (c) => {
   const patch = await c.req.json<any>();
   const next = runner.setSettings({
     ...(patch.enabled != null && { enabled: !!patch.enabled }),
-    ...(patch.concurrency != null && { concurrency: Math.max(1, Math.min(8, Number(patch.concurrency))) }),
+    // clamped to 1–MAX_CONCURRENCY by setSettings
+    ...(patch.concurrency != null && { concurrency: Number(patch.concurrency) }),
     ...(patch.daily_budget_usd != null && { daily_budget_usd: Math.max(0, Number(patch.daily_budget_usd)) }),
     ...(patch.pull_requests != null && { pull_requests: patch.pull_requests }),
     ...(patch.security_gate != null && { security_gate: patch.security_gate }),

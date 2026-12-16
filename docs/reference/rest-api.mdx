@@ -133,7 +133,7 @@ and `prompt` as a string. Invalid values answer `400` with the reason.
 | Method | Path | |
 |---|---|---|
 | `GET` | `/api/runner` | `enabled`, `concurrency`, `daily_budget_usd`, `pull_requests`, `security_gate`, `sensitive_paths`, `spent_today` and the `running` runs. |
-| `PATCH` | `/api/runner` | Change `enabled`, `concurrency` (clamped to 1–8), `daily_budget_usd` (at least 0), `pull_requests` (`off`, `open`, `ask` or `auto`), `security_gate` (`true` or `false`) or `sensitive_paths` (a list of globs). |
+| `PATCH` | `/api/runner` | Change `enabled`, `concurrency` (rounded, and clamped to 1–32), `daily_budget_usd` (at least 0), `pull_requests` (`off`, `open`, `ask` or `auto`), `security_gate` (`true` or `false`) or `sensitive_paths` (a list of globs). |
 | `POST` | `/api/runner/stop-all` | Pause the runner and stop every run. |
 | `GET` | `/api/runs` | Up to 200 runs, newest first. Query: `task` (id), `status`. |
 | `GET` | `/api/runs/:id/log` | The run's log as `{ kind, text }` lines; `kind` is `init`, `text`, `tool`, `result`, `error` or `stderr`. |
