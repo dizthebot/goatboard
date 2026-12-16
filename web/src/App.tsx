@@ -30,8 +30,9 @@ import {
   type TaskDetail,
   type TaskDiff,
   type TaskType,
+  TOKEN_ENGINES,
 } from "./api.ts";
-import { ENGINE_ICONS } from "./engineIcons.tsx";
+import { ENGINE_ICONS, ENGINE_NAMES } from "./engineIcons.tsx";
 
 /** Most runs at once: the same as MAX_CONCURRENCY in src/runner.ts, which the server enforces. */
 const MAX_CONCURRENCY = 32;
@@ -1220,7 +1221,7 @@ function TokenLimits({ r, guard }: { r: RunnerState; guard: Guard }) {
       <div className="set-row stack token-limits" title={L.tokenLimitsHint}>
         <span>{L.tokenLimits}</span>
         <div className="token-grid">
-          {ENGINES.map((e) => {
+          {TOKEN_ENGINES.map((e) => {
             const limit = r.daily_token_limits[e];
             return (
               <label key={e} className={`token-limit ${bad === e ? "bad" : ""}`}>
@@ -2901,7 +2902,7 @@ function AgentEditor({ name, onClose, onSaved, guard }: { name: string | null; o
             <div className="field-row">
               <span className="label">{L.engine}</span>
               <div className="seg">
-                {(["claude", "codex", "gemini", "opencode"] as const).map((en) => (
+                {ENGINES.map((en) => (
                   <button
                     type="button"
                     key={en}
@@ -2911,7 +2912,7 @@ function AgentEditor({ name, onClose, onSaved, guard }: { name: string | null; o
                     onClick={() => f.engine !== en && set({ engine: en, model: en === "claude" ? "sonnet" : undefined })}
                   >
                     {ENGINE_ICONS[en]}
-                    {{ claude: "Claude Code", codex: "Codex", gemini: "Gemini CLI", opencode: "OpenCode" }[en]}
+                    {ENGINE_NAMES[en]}
                   </button>
                 ))}
               </div>
@@ -2925,7 +2926,9 @@ function AgentEditor({ name, onClose, onSaved, guard }: { name: string | null; o
                 <input
                   className="mono plain-input model-input"
                   placeholder={
-                    { gemini: L.geminiModelPlaceholder, opencode: L.opencodeModelPlaceholder }[f.engine as string] ?? L.codexModelPlaceholder
+                    { gemini: L.geminiModelPlaceholder, opencode: L.opencodeModelPlaceholder, copilot: L.copilotModelPlaceholder }[
+                      f.engine as string
+                    ] ?? L.codexModelPlaceholder
                   }
                   value={f.model ?? ""}
                   onChange={(e) => set({ model: e.target.value.trim() || undefined })}
@@ -3048,6 +3051,7 @@ function AgentEditor({ name, onClose, onSaved, guard }: { name: string | null; o
                 </div>
                 {f.engine === "gemini" && <span className="hint">{L.geminiToolsHint}</span>}
                 {f.engine === "opencode" && <span className="hint">{L.opencodeToolsHint}</span>}
+                {f.engine === "copilot" && <span className="hint">{L.copilotToolsHint}</span>}
               </div>
             </>
           )}
@@ -3080,6 +3084,7 @@ function AgentEditor({ name, onClose, onSaved, guard }: { name: string | null; o
               <span className="hint">{f.engine === "gemini" ? L.geminiNoBudget : L.codexNoBudget}</span>
             )}
             {f.engine === "opencode" && <span className="hint">{L.opencodeBudget}</span>}
+            {f.engine === "copilot" && <span className="hint">{L.copilotNoBudget}</span>}
           </div>
 
           <button type="button" className={`disclosure ${advanced ? "open" : ""}`} onClick={() => setAdvanced(!advanced)}>

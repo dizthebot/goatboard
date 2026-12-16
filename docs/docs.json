@@ -55,6 +55,7 @@
           "guides/codex",
           "guides/gemini",
           "guides/opencode",
+          "guides/copilot",
           "guides/claude-code"
         ]
       },

@@ -180,7 +180,9 @@ export interface Run {
 /** What the board does on GitHub when a task reaches review. */
 export type PrMode = "off" | "open" | "ask" | "auto";
 
-export const ENGINES = ["claude", "codex", "gemini", "opencode"] as const;
+export const ENGINES = ["claude", "codex", "gemini", "opencode", "copilot"] as const;
+/** The engines whose runs report tokens, so a daily token limit can apply to them: Copilot CLI reports none. */
+export const TOKEN_ENGINES = ENGINES.filter((e) => e !== "copilot");
 export type Engine = (typeof ENGINES)[number];
 
 export interface RunnerState {

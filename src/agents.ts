@@ -43,8 +43,11 @@ export const PERMISSION_MODES = ["default", "acceptEdits", "plan"] as const;
  */
 export const TOOL_PATTERN = /^[A-Za-z_][\w-]*(\([^\r\n,]+\))?$/;
 
-/** The CLIs an agent can run on: Claude Code (`claude -p`), OpenAI Codex (`codex exec`), Gemini CLI (`gemini -p`) or OpenCode (`opencode run`). */
-export const ENGINES = ["claude", "codex", "gemini", "opencode"] as const;
+/**
+ * The CLIs an agent can run on: Claude Code (`claude -p`), OpenAI Codex (`codex exec`), Gemini CLI (`gemini -p`),
+ * OpenCode (`opencode run`) or GitHub Copilot CLI (`copilot -p`).
+ */
+export const ENGINES = ["claude", "codex", "gemini", "opencode", "copilot"] as const;
 export type Engine = (typeof ENGINES)[number];
 /** What an agent takes on its own: any task, or only tasks made from security findings. */
 export const SCOPES = ["all", "findings"] as const;

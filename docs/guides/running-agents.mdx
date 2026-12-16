@@ -21,7 +21,7 @@ How many runs may be active at the same time, across all agents. Each agent runs
 Set it in **Settings**.
 
 How many your setup takes depends on it, not on the board. Each run is a whole `claude`, `codex`, `gemini` or
-`opencode` process in its own worktree, often with tests, builds or dev servers of its own, and all of them share your
+`opencode` or `copilot` process in its own worktree, often with tests, builds or dev servers of its own, and all of them share your
 account's rate limits: too many at once and runs start failing on the provider's limits instead of finishing sooner.
 Codex and Gemini CLI runs report no cost, so the daily budget does not stop them: for agents on those engines, set a
 [daily token limit](#daily-token-limits) too. Raise it a little at a time.
@@ -36,7 +36,8 @@ records when the budget is reached. Set it in **Settings**.
 
 The daily budget counts money, and only Claude Code and OpenCode report what a run cost. Codex and Gemini CLI report
 tokens instead, so for them the board has a **daily token limit per engine**: the tokens in and out that engine's
-runs may use from local midnight. It works for every engine, so you can cap Claude Code or OpenCode in tokens too.
+runs may use from local midnight. It works for every engine that reports tokens, so you can cap Claude Code or OpenCode in tokens too. Copilot CLI
+reports neither cost nor tokens, so neither limit applies to it ([why](/guides/copilot#cost-tokens-and-budget)).
 
 Set them in **Settings → Agents → Tokens a day**: a number, or a shorthand such as `500k`, `2M` or `1.5M`. Empty means
 no limit; `0` keeps the engine's agents from starting anything today.
@@ -85,7 +86,7 @@ and stops the run once the total is over `max_budget_usd`.
 Open a task to see its runs. A running one streams its output live: the agent's messages, every tool it calls (board
 tools appear as `board.<tool>`), failed tool results, and a final line with the result, the cost and the number of
 turns (for Codex and Gemini CLI runs, the tokens used; for OpenCode runs, the tokens of the last model call, with
-the run's cost added up from every call). The full output is saved as JSON lines in `logs/task-<id>-<agent>-<timestamp>.jsonl`.
+the run's cost added up from every call; for Copilot CLI runs, the premium requests used). The full output is saved as JSON lines in `logs/task-<id>-<agent>-<timestamp>.jsonl`.
 
 The **Running** view lists every task an agent is on right now.
 
@@ -96,7 +97,7 @@ The **Running** view lists every task an agent is on right now.
 - **Stop all**, on the runner card, pauses the runner and stops every run.
 
 Each run is started in its own process group. Stopping sends `SIGTERM` to the whole group (the `claude`, `codex`,
-`gemini` or `opencode` process and everything it started, such as test servers or shells), and `SIGKILL` 5 seconds later if it is still
+`gemini`, `opencode` or `copilot` process and everything it started, such as test servers or shells), and `SIGKILL` 5 seconds later if it is still
 alive. When a run ends on its own, whatever is left in its group is killed too. Stopping the server stops every run
 the same way.
 

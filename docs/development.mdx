@@ -50,7 +50,7 @@ then runs Biome, the type checker and the tests on a copy of what you are commit
 - Tests that touch the database set `BOARD_DB` to a temporary file before importing `db.ts`. Never point tests at the
   real `board.db`.
 - Never launch real agents in tests or CI. To exercise the runner, put a fake `claude` first on your `PATH` that
-  prints stream-json lines, or a fake `codex`, `gemini` or `opencode` that prints that CLI's JSON events. For Gemini
+  prints stream-json lines, or a fake `codex`, `gemini`, `opencode` or `copilot` that prints that CLI's JSON events (`src/copilot.test.ts` has one). For Gemini
   CLI and OpenCode you can also run the real CLI against a fake model API: `GOOGLE_GEMINI_BASE_URL`, or an
   OpenAI-compatible provider in a test `opencode.json`.
 - Check UI changes in both themes and both languages.

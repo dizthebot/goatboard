@@ -379,7 +379,7 @@ const es = {
   alsoUnassigned: "También tareas sin asignar",
   instructions: "Instrucciones",
   instructionsHint:
-    "Cómo debe trabajar. Se añade a cada ejecución: al prompt de sistema en Claude Code y al principio del prompt en Codex, Gemini CLI y OpenCode.",
+    "Cómo debe trabajar. Se añade a cada ejecución: al prompt de sistema en Claude Code y al principio del prompt en Codex, Gemini CLI, OpenCode y Copilot CLI.",
   engine: "Motor",
   engineHint: {
     claude: "Se ejecuta con claude -p (Claude Code).",
@@ -387,10 +387,13 @@ const es = {
     gemini: "Se ejecuta con gemini -p (Gemini CLI). Necesita la CLI gemini instalada y con sesión iniciada, o GEMINI_API_KEY.",
     opencode:
       "Se ejecuta con opencode run (OpenCode), con el proveedor que elijas. Necesita la CLI opencode instalada y con sesión iniciada en ese proveedor.",
+    copilot:
+      "Se ejecuta con copilot -p (GitHub Copilot CLI). Necesita la CLI copilot instalada y con sesión iniciada (copilot login), o COPILOT_GITHUB_TOKEN.",
   } as Record<string, string>,
   codexModelPlaceholder: "Por defecto, o un id de modelo",
   geminiModelPlaceholder: "Por defecto (auto), o p. ej. gemini-2.5-pro",
   opencodeModelPlaceholder: "proveedor/modelo, p. ej. anthropic/claude-sonnet-4-5",
+  copilotModelPlaceholder: "Por defecto, o p. ej. claude-sonnet-4.5",
   sandbox: "Sandbox",
   sandboxMode: { "read-only": "Solo lectura", "workspace-write": "Editar su directorio" } as Record<string, string>,
   sandboxHint: {
@@ -404,6 +407,10 @@ const es = {
     "En OpenCode se traducen a sus permisos: Bash(…) a los comandos que puede ejecutar, Edit y Write a editar ficheros, WebFetch y WebSearch a sus herramientas web. Leer ya está permitido.",
   opencodeBudget: "OpenCode informa del coste: cuenta para el presupuesto diario, y el tablero para la ejecución si pasa de este límite.",
   geminiNoBudget: "Gemini CLI no informa del coste, solo de los tokens: sus ejecuciones no cuentan para el presupuesto diario.",
+  copilotToolsHint:
+    "En Copilot CLI se traducen a sus permisos: Bash(…) a los comandos que puede ejecutar, Edit y Write a editar ficheros, WebFetch y WebSearch a pedir URLs. Leer ya está permitido.",
+  copilotNoBudget:
+    "Copilot CLI no informa ni del coste ni de los tokens, solo de las peticiones premium: sus ejecuciones no cuentan para el presupuesto diario ni para los límites de tokens.",
   permissions: "Permisos",
   permMode: { default: "Preguntar", acceptEdits: "Editar ficheros", plan: "Solo planificar" } as Record<string, string>,
   permModeHint: {
@@ -800,17 +807,19 @@ const en: Dict = {
   alsoUnassigned: "Also unassigned tasks",
   instructions: "Instructions",
   instructionsHint:
-    "How it should work. Added to every run: to the system prompt in Claude Code, at the start of the prompt in Codex, Gemini CLI and OpenCode.",
+    "How it should work. Added to every run: to the system prompt in Claude Code, at the start of the prompt in Codex, Gemini CLI, OpenCode and Copilot CLI.",
   engine: "Engine",
   engineHint: {
     claude: "Runs with claude -p (Claude Code).",
     codex: "Runs with codex exec (OpenAI Codex). Needs the codex CLI installed and signed in.",
     gemini: "Runs with gemini -p (Gemini CLI). Needs the gemini CLI installed and signed in, or GEMINI_API_KEY.",
     opencode: "Runs with opencode run (OpenCode), on the provider you choose. Needs the opencode CLI installed and signed in to that provider.",
+    copilot: "Runs with copilot -p (GitHub Copilot CLI). Needs the copilot CLI installed and signed in (copilot login), or COPILOT_GITHUB_TOKEN.",
   },
   codexModelPlaceholder: "Default, or a model id",
   geminiModelPlaceholder: "Default (auto), or e.g. gemini-2.5-pro",
   opencodeModelPlaceholder: "provider/model, e.g. anthropic/claude-sonnet-4-5",
+  copilotModelPlaceholder: "Default, or e.g. claude-sonnet-4.5",
   sandbox: "Sandbox",
   sandboxMode: { "read-only": "Read only", "workspace-write": "Edit its directory" },
   sandboxHint: {
@@ -824,6 +833,10 @@ const en: Dict = {
     "On OpenCode they become its permissions: Bash(…) the commands it may run, Edit and Write editing files, WebFetch and WebSearch its web tools. Reading is allowed already.",
   opencodeBudget: "OpenCode reports cost: it counts towards the daily budget, and the board stops a run that goes over this limit.",
   geminiNoBudget: "Gemini CLI reports tokens, not cost: its runs do not count towards the daily budget.",
+  copilotToolsHint:
+    "On Copilot CLI they become its permissions: Bash(…) the commands it may run, Edit and Write editing files, WebFetch and WebSearch fetching URLs. Reading is allowed already.",
+  copilotNoBudget:
+    "Copilot CLI reports neither cost nor tokens, only premium requests: its runs count towards neither the daily budget nor the token limits.",
   permissions: "Permissions",
   permMode: { default: "Ask", acceptEdits: "Edit files", plan: "Plan only" },
   permModeHint: {

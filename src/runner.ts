@@ -115,8 +115,15 @@ const OPENCODE_ENV_PREFIXES = [
   "DEEPSEEK_",
   "XAI_",
 ];
+/**
+ * What copilot needs on top: a token of its own if the person uses one instead of `copilot login` (a fine-grained
+ * token with only the Copilot Requests permission), and their GitHub host. Never GH_TOKEN or GITHUB_TOKEN, which
+ * usually reach the person's repositories, nor the rest of COPILOT_* (COPILOT_ALLOW_ALL, COPILOT_HOME…).
+ */
+const COPILOT_ENV_PREFIXES = ["COPILOT_GITHUB_TOKEN", "COPILOT_GH_HOST", "GH_HOST"];
 const ENGINE_ENV_PREFIXES: Record<AgentConfig["engine"], string[]> = {
   claude: ENV_PREFIXES,
+  copilot: [...ENV_PREFIXES, ...COPILOT_ENV_PREFIXES],
   codex: [...ENV_PREFIXES, ...CODEX_ENV_PREFIXES],
   gemini: [...ENV_PREFIXES, ...GEMINI_ENV_PREFIXES],
   opencode: [...ENV_PREFIXES, ...OPENCODE_ENV_PREFIXES],
@@ -202,6 +209,9 @@ export const setSettings = (patch: Partial<RunnerSettings>) => {
     for (const [engine, v] of Object.entries(p)) {
       if (!ENGINES.includes(engine as Engine))
         throw new board.BoardError(`daily_token_limits: unknown engine ${engine}, expected ${ENGINES.join(", ")}`);
+      // copilot reports premium requests, never tokens: a limit there could never be reached
+      if (engine === "copilot" && v !== null && v !== "")
+        throw new board.BoardError("daily_token_limits.copilot: Copilot CLI does not report tokens, so its runs cannot be limited by them");
       if (v === null || v === "") delete limits[engine as Engine];
       else if (typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= MAX_TOKEN_LIMIT) limits[engine as Engine] = Math.round(v);
       else throw new board.BoardError(`daily_token_limits.${engine} must be a number of tokens from 0 to ${MAX_TOKEN_LIMIT}, or null for no limit`);
@@ -317,6 +327,44 @@ function parseCodex(j: any): LogLine | null | undefined {
   return undefined;
 }
 
+/**
+ * GitHub Copilot CLI `--output-format json` events: session events ({ type, data, id, parentId }) and a last
+ * `result` with the session id and exit code. Returns undefined for lines that are not Copilot events.
+ */
+function parseCopilot(j: any): LogLine | null | undefined {
+  if (j.type === "board.start") {
+    if (j.engine !== "copilot") return undefined;
+    return { kind: "init", text: `copilot · model ${j.model ?? "default"} · ${j.permission_mode}` };
+  }
+  if (j.type === "result" && "sessionId" in j && "exitCode" in j) {
+    const premium = j.usage?.premiumRequests;
+    const used = typeof premium === "number" ? ` · ${premium} premium ${premium === 1 ? "request" : "requests"}` : "";
+    return j.exitCode === 0 ? { kind: "result", text: `completed${used}` } : { kind: "error", text: `exit ${j.exitCode}${used}` };
+  }
+  if (typeof j.type !== "string" || !("parentId" in j) || typeof j.data !== "object" || j.data === null) return undefined;
+  const d = j.data;
+  switch (j.type) {
+    case "session.start":
+      return { kind: "init", text: `session ${str(d.sessionId) || str(j.id)}${d.selectedModel ? ` · model ${str(d.selectedModel)}` : ""}` };
+    case "assistant.message":
+      return str(d.content).trim() ? { kind: "text", text: str(d.content).trim() } : null;
+    case "tool.execution_start": {
+      const server = str(d.mcpServerName);
+      if (server) return { kind: "tool", text: `${server}.${str(d.mcpToolName) || str(d.toolName)} ${clip(JSON.stringify(d.arguments ?? {}))}` };
+      const name = str(d.toolName);
+      if (name === "bash" || name === "shell") return { kind: "tool", text: `$ ${clip(str(d.arguments?.command))}` };
+      return { kind: "tool", text: `${name} ${clip(JSON.stringify(d.arguments ?? {}))}` };
+    }
+    case "tool.execution_complete":
+      return d.success === false ? { kind: "error", text: clip(str(d.error?.message) || "tool failed", 500) } : null;
+    case "session.error":
+      return { kind: "error", text: clip(str(d.message) || str(d.errorType) || "error", 500) };
+    case "session.warning":
+      return { kind: "stderr", text: clip(str(d.message), 500) };
+  }
+  return null;
+}
+
 /** Gemini CLI `--output-format stream-json` events. Returns undefined for lines that are not Gemini events. */
 /** OpenCode `run --format json` events, which all carry a sessionID. Returns undefined for lines that are not. */
 function parseOpenCode(j: any): LogLine | null | undefined {
@@ -403,6 +451,8 @@ const str = (v: unknown) => (typeof v === "string" ? v : "");
 
 function describeLine(j: any): LogLine | null {
   if (j.type === "stderr") return { kind: "stderr", text: str(j.text) };
+  const copilot = parseCopilot(j);
+  if (copilot !== undefined) return copilot;
   const opencode = parseOpenCode(j);
   if (opencode !== undefined) return opencode;
   const gemini = parseGemini(j);
@@ -927,6 +977,86 @@ export function geminiCommand(agent: AgentConfig, prompt: string, policyFile: st
   return { bin: "gemini", args, approval };
 }
 
+// ---------- copilot ----------
+
+/** Files Copilot CLI loads from a repository as configuration (settings, hooks, MCP servers): off limits to agents. */
+const COPILOT_SETTINGS = [".github/copilot", ".github/hooks", ".github/mcp.json", ".mcp.json"];
+
+/**
+ * The run's Copilot CLI permissions, as --allow-tool and --deny-tool lists. In `copilot -p` a tool that is not
+ * allowed is denied, and a deny always wins over an allow. So: reading and the board's tools for every agent; writing
+ * in the working directory unless the agent only plans; its allowed shell commands and web fetches; and the same
+ * denials as DENIED_TOOLS (git config, push and merge, gh, the engines' settings). Copilot's `read` takes no path,
+ * so the board token and the run logs are kept out by Copilot's own path check: they are outside the paths it may use
+ * (the working directory, the temporary folder and the --add-dir folders).
+ */
+export function copilotPermissions(agent: Pick<AgentConfig, "allowed_tools" | "permission_mode">) {
+  const plan = agent.permission_mode === "plan";
+  const tools = plan ? [] : agent.allowed_tools;
+  const edits = !plan && (agent.permission_mode === "acceptEdits" || tools.some((t) => /^(Edit|Write|MultiEdit|NotebookEdit)$/.test(t)));
+  const allow = ["read", "board"];
+  if (edits) allow.push("write");
+  for (const t of tools) {
+    const m = /^Bash(?:\((.*)\))?$/.exec(t);
+    if (m) {
+      // Bash(npm test*) and Bash(npm test:*) allow what starts with `npm test`; bare Bash allows every command
+      const cmd = (m[1] ?? "").replace(/:?\*$/, "").trim();
+      allow.push(cmd ? `shell(${cmd}:*)` : "shell");
+    }
+    if (t === "WebFetch" || t === "WebSearch") allow.push("url");
+  }
+  const deny = [
+    // shell(x) is the exact command, shell(x:*) the command followed by anything
+    ...["git config", "git -c", "git -C", "git push", "git merge", "gh"].flatMap((c) => [`shell(${c})`, `shell(${c}:*)`]),
+    ...[".claude", ".gemini", ".opencode", ...COPILOT_SETTINGS].map((p) => `write(${p})`),
+    // remembering things across sessions is not a board agent's job
+    "memory",
+  ];
+  return { allow: [...new Set(allow)], deny, edits };
+}
+
+/**
+ * A Copilot CLI home of its own for this run (COPILOT_HOME): no settings, MCP servers, hooks, skills, custom agents,
+ * plugins or trusted folders of the person's, so a repository's own hooks and MCP servers are not loaded either. Its
+ * settings turn every hook off; the board's MCP server is in a file of its own, with the run's token, readable only
+ * by the person. The person's login is in the system's credential store, which this does not touch.
+ */
+export function copilotHome(dir: string, url: string, token: string) {
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  writeFileSync(join(dir, "settings.json"), `${JSON.stringify({ disableAllHooks: true, askUser: false }, null, 2)}\n`, { mode: 0o600 });
+  const mcp = join(dir, "board-mcp.json");
+  const server = { type: "http", url, headers: { Authorization: `Bearer ${token}` }, tools: ["*"] };
+  writeFileSync(mcp, `${JSON.stringify({ mcpServers: { board: server } }, null, 2)}\n`, { mode: 0o600 });
+  return mcp;
+}
+
+/**
+ * `copilot --prompt=…`: JSON events, no questions, none of GitHub's own MCP servers (they would act on the person's
+ * repositories with their login), the board's MCP server, and the run's permissions. Never --allow-all, --yolo or
+ * --allow-all-paths. A worktree's commits go to the main repository's .git: only the parts a commit needs are added.
+ */
+export function copilotCommand(agent: AgentConfig, prompt: string, mcpFile: string, gitDirs: string[]) {
+  const p = copilotPermissions(agent);
+  const args = [
+    // one argument with =, so a prompt starting with "-" is never read as an option
+    `--prompt=${agent.prompt ? `${agent.prompt}\n\n---\n\n${prompt}` : prompt}`,
+    "--output-format=json",
+    "--no-ask-user",
+    "--no-auto-update",
+    "--disable-builtin-mcps",
+    `--additional-mcp-config=@${mcpFile}`,
+  ];
+  // one comma-separated list each, as Copilot CLI documents them (agents' tools never contain commas)
+  args.push(`--allow-tool=${p.allow.join(",")}`, `--deny-tool=${p.deny.join(",")}`);
+  if (p.edits) for (const d of gitDirs) args.push(`--add-dir=${d}`);
+  if (agent.model) args.push(`--model=${agent.model}`);
+  return {
+    bin: "copilot",
+    args,
+    start: { type: "board.start", engine: "copilot", model: agent.model ?? null, permission_mode: agent.permission_mode },
+  };
+}
+
 // ---------- opencode ----------
 
 /** Files OpenCode loads as configuration from a repository: off limits to agents, like .claude/ and .gemini/. */
@@ -1097,14 +1227,19 @@ function launch(agent: AgentConfig, taskId: number, kind: board.Run["kind"], wak
   // opencode: a configuration folder of its own for this run, removed when it ends
   const opencodeDir = agent.engine === "opencode" ? join(LOG_DIR, `opencode-run-${run.id}`) : null;
   if (opencodeDir) opencodeHome(opencodeDir, `http://127.0.0.1:${port}/mcp`, token, opencodePermission(agent, resolve(TOKEN_FILE), LOG_DIR), workdir);
+  // copilot: a home of its own for this run, removed when it ends
+  const copilotDir = agent.engine === "copilot" ? join(LOG_DIR, `copilot-run-${run.id}`) : null;
+  const copilotMcp = copilotDir ? copilotHome(copilotDir, `http://127.0.0.1:${port}/mcp`, token) : "";
   const cmd =
-    agent.engine === "codex"
-      ? codexCommand(agent, prompt, workdir, `http://127.0.0.1:${port}/mcp`, codexGitDirs(workdir))
-      : agent.engine === "gemini"
-        ? geminiCommand(agent, prompt, geminiPolicyFile)
-        : agent.engine === "opencode"
-          ? opencodeCommand(agent, prompt)
-          : claudeCommand(agent, prompt, session_id, mcpConfig!);
+    agent.engine === "copilot"
+      ? copilotCommand(agent, prompt, copilotMcp, codexGitDirs(workdir))
+      : agent.engine === "codex"
+        ? codexCommand(agent, prompt, workdir, `http://127.0.0.1:${port}/mcp`, codexGitDirs(workdir))
+        : agent.engine === "gemini"
+          ? geminiCommand(agent, prompt, geminiPolicyFile)
+          : agent.engine === "opencode"
+            ? opencodeCommand(agent, prompt)
+            : claudeCommand(agent, prompt, session_id, mcpConfig!);
 
   // what the run must not change in the repository (guard.ts): checked, and put back, when it ends
   const snap = snapshotRepo(workdir);
@@ -1117,16 +1252,19 @@ function launch(agent: AgentConfig, taskId: number, kind: board.Run["kind"], wak
     env.GEMINI_CLI_TRUST_WORKSPACE = "true";
   }
   if (opencodeDir) Object.assign(env, OPENCODE_RUN_ENV, { XDG_CONFIG_HOME: opencodeDir });
+  if (copilotDir) env.COPILOT_HOME = copilotDir;
   // its own process group, so stopping a run also stops what it started (test servers, shells)
   const proc = spawn(cmd.bin, cmd.args, { cwd: workdir, env, stdio: ["ignore", "pipe", "pipe"], detached: process.platform !== "win32" });
   const out = createWriteStream(log_path, { flags: "a", mode: 0o600 });
-  if ("sandbox" in cmd || "approval" in cmd || "permission_mode" in cmd) {
+  if ("start" in cmd || "sandbox" in cmd || "approval" in cmd || "permission_mode" in cmd) {
     const start =
-      "sandbox" in cmd
-        ? { type: "board.start", engine: "codex", model: agent.model ?? null, sandbox: cmd.sandbox }
-        : "approval" in cmd
-          ? { type: "board.start", engine: "gemini", model: agent.model ?? null, approval_mode: cmd.approval }
-          : { type: "board.start", engine: "opencode", model: agent.model ?? null, permission_mode: cmd.permission_mode };
+      "start" in cmd
+        ? cmd.start
+        : "sandbox" in cmd
+          ? { type: "board.start", engine: "codex", model: agent.model ?? null, sandbox: cmd.sandbox }
+          : "approval" in cmd
+            ? { type: "board.start", engine: "gemini", model: agent.model ?? null, approval_mode: cmd.approval }
+            : { type: "board.start", engine: "opencode", model: agent.model ?? null, permission_mode: cmd.permission_mode };
     out.write(`${JSON.stringify(start)}\n`);
     board.emitLive("run.output", { run_id: run.id, task_id: taskId, ...parseLine(JSON.stringify(start))! });
   }
@@ -1139,6 +1277,7 @@ function launch(agent: AgentConfig, taskId: number, kind: board.Run["kind"], wak
   let cost: number | null = null;
   let summary: string | null = null;
   let geminiText = "";
+  let copilotText = "";
   let overBudget = false;
   let tokens: { in: number; out: number } | null = null;
   proc.stdout!.on("data", (chunk: Buffer) => {
@@ -1181,6 +1320,17 @@ function launch(agent: AgentConfig, taskId: number, kind: board.Run["kind"], wak
           if (j.type === "result") {
             cost = null;
             summary = j.status === "success" ? geminiText.trim().slice(0, 2000) : `failed: ${String(j.error?.message ?? "").slice(0, 1990)}`;
+          }
+        }
+        // copilot reports neither cost nor tokens (only premium requests): the summary is its last answer
+        if (agent.engine === "copilot") {
+          if (j.type === "assistant.message" && typeof j.data?.content === "string" && j.data.content.trim())
+            copilotText = j.data.content.trim().slice(0, 2000);
+          if (j.type === "session.error") copilotText = `failed: ${String(j.data?.message ?? "").slice(0, 1990)}`;
+          if (j.type === "result" && "exitCode" in j) {
+            cost = null;
+            summary = copilotText || (j.exitCode === 0 ? "completed" : `failed: exit ${j.exitCode}`);
+            if (typeof j.sessionId === "string") board.updateRun(run.id, { session_id: j.sessionId });
           }
         }
         // opencode reports the cost of every model call: added up, it counts towards the budget like claude's
@@ -1235,6 +1385,7 @@ function launch(agent: AgentConfig, taskId: number, kind: board.Run["kind"], wak
     if (mcpConfig) rmSync(mcpConfig, { force: true });
     if (geminiDir) rmSync(geminiDir, { recursive: true, force: true });
     if (opencodeDir) rmSync(opencodeDir, { recursive: true, force: true });
+    if (copilotDir) rmSync(copilotDir, { recursive: true, force: true });
     if (snap) {
       try {
         const keep = join(LOG_DIR, `run-${run.id}-tampered`);
@@ -1243,7 +1394,7 @@ function launch(agent: AgentConfig, taskId: number, kind: board.Run["kind"], wak
           board.addMessage(
             taskId,
             "system",
-            `@human ${agent.name}'s run #${run.id} changed ${changed.map((p) => `\`${p}\``).join(", ")}: git's config and hooks and the worktree's .claude/, .gemini/ and .opencode/ are off limits to agents, so the board put them back. What the run wrote is in ${keep}.`,
+            `@human ${agent.name}'s run #${run.id} changed ${changed.map((p) => `\`${p}\``).join(", ")}: git's config and hooks and the worktree's .claude/, .gemini/, .opencode/, Copilot's .github/ settings and .mcp.json are off limits to agents, so the board put them back. What the run wrote is in ${keep}.`,
           );
       } catch (e) {
         console.error("[runner] checking run", run.id, e);
