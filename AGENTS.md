@@ -40,6 +40,7 @@ src/
 ├── gate.ts        # Security gate: sensitive files, two keys from two reviewers
 ├── audit.ts       # Audit log export (JSONL), redacted
 ├── notify.ts      # Notifications: what needs the person, live `notification` events, the webhook
+├── diff.ts        # A task's changes for the panel: the branch's diff, with the board's own safe git
 ├── cli.ts         # `board` CLI over the REST API
 └── *.test.ts      # Tests next to the code
 agents/            # The agents the runner launches (planner, dev, reviewer)

@@ -211,6 +211,35 @@ export interface InboxItem extends Message {
   task_needs_security?: number;
 }
 
+/** A file a task's branch changes (src/diff.ts). */
+export interface DiffFile {
+  path: string;
+  old_path?: string;
+  status: "added" | "deleted" | "modified" | "renamed" | "copied" | "type_changed";
+  additions: number;
+  deletions: number;
+  binary: boolean;
+  mode: "file" | "executable" | "symlink" | "submodule";
+  sensitive: boolean;
+  patch: string | null;
+  omitted?: "binary" | "large" | "budget" | "submodule";
+}
+
+export interface TaskDiff {
+  task_id: number;
+  root_id: number;
+  branch: string;
+  base: { ref: string; sha: string };
+  head: string;
+  merge: { state: "requested" | "approved"; sha: string; branch_head: string; moved: boolean } | null;
+  files: DiffFile[];
+  additions: number;
+  deletions: number;
+  truncated: boolean;
+  uncommitted: number;
+  worktree: string | null;
+}
+
 export const NOTIFY_KINDS = ["needs_you", "merge_approval", "blocked", "budget"] as const;
 export type NotifyKind = (typeof NOTIFY_KINDS)[number];
 
@@ -249,6 +278,8 @@ async function req<T>(method: string, path: string, body?: unknown): Promise<T> 
 export const api = {
   tasks: () => req<Task[]>("GET", "/api/tasks"),
   task: (id: number) => req<TaskDetail>("GET", `/api/tasks/${id}`),
+  /** undefined while the task has no branch to show */
+  taskDiff: (id: number) => req<TaskDiff | undefined>("GET", `/api/tasks/${id}/diff`),
   createTask: (t: Partial<Task> & { title: string; depends_on?: number[] }) => req<Task>("POST", "/api/tasks", t),
   updateTask: (id: number, patch: Partial<Task> & { note?: string }) => req<Task>("PATCH", `/api/tasks/${id}`, patch),
   deleteTask: (id: number) => req<void>("DELETE", `/api/tasks/${id}`),

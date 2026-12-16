@@ -37,6 +37,7 @@ curl -s -X POST localhost:7777/api/tasks \
 | `GET` | `/api/tasks/:id` | A task with `depends_on` (ids), `subtasks`, `messages` and `finding` (or `null`). |
 | `PATCH` | `/api/tasks/:id` | Change a task. |
 | `DELETE` | `/api/tasks/:id` | Delete a task and its subtasks, stopping their runs. Answers `204`. |
+| `GET` | `/api/tasks/:id/diff` | What the task's branch changes: see below. `204` when there is nothing to show (no git repository, or no branch yet). |
 | `POST` | `/api/tasks/:id/messages` | Comment. Body: `{ "body": "…" }`. Answers `201` with the message. |
 | `POST` | `/api/tasks/:id/heartbeat` | Renew the actor's claim on the task for 10 more minutes. `409` if the actor has not claimed it. |
 | `POST` | `/api/claim` | Claim a task for the actor. Answers `{ "task": … }`, with `null` when there is nothing to claim. |
@@ -52,6 +53,16 @@ curl -s -X POST localhost:7777/api/tasks \
 <ResponseField name="parent_id" type="integer">Makes it a subtask.</ResponseField>
 <ResponseField name="workdir" type="string | null">Working directory.</ResponseField>
 <ResponseField name="depends_on" type="integer[]">Ids that must be done first.</ResponseField>
+
+**`GET /api/tasks/:id/diff`** answers the branch of the task's tree (`board/task-N` of its top-level task) against the
+point where it left the repository's checked-out branch: `task_id`, `root_id`, `branch`, `base` (`ref` and `sha`),
+`head` (the commit shown), `merge` (while a merge waits: `state`, the reviewed `sha` that is shown, the `branch_head`
+and whether the branch `moved`; otherwise `null`), `additions`, `deletions`, `truncated` (more than 1,000 files),
+`uncommitted` (files changed in the worktree, not part of the diff), `worktree` and `files`. Each file has `path`,
+`old_path` for a rename, `status` (`added`, `deleted`, `modified`, `renamed`, `copied` or `type_changed`),
+`additions`, `deletions`, `binary`, `mode` (`file`, `executable`, `symlink` or `submodule`), `sensitive` (it matches
+the security gate's sensitive paths) and `patch`: the unified diff from its first hunk, or `null` with `omitted`
+(`binary`, `submodule`, `large` past 3,000 changed lines, or `budget` past 2 MB of diffs in all).
 
 **`PATCH /api/tasks/:id`** accepts `title`, `description`, `status`, `type`, `assignee`, `priority` and `workdir`, plus an
 optional `note`. A type change is written to the thread. A status change is written to the thread with the note; a note without a status change is written as

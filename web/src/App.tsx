@@ -7,6 +7,7 @@ import {
   api,
   type BoardEvent,
   type BoardNotification,
+  type DiffFile,
   duration,
   type Finding,
   type FindingMetrics,
@@ -25,6 +26,7 @@ import {
   TASK_TYPES,
   type Task,
   type TaskDetail,
+  type TaskDiff,
   type TaskType,
 } from "./api.ts";
 import { ENGINE_ICONS } from "./engineIcons.tsx";
@@ -186,6 +188,7 @@ const Icon = {
     </>,
   ),
   chevron: svg(12, <path d="M5 6.5l3 3 3-3" {...stroke} strokeWidth={1.6} />),
+  refresh: svg(14, <path d="M12.8 6.5A5 5 0 1 0 13 9.5M13 3v3.5H9.5" {...stroke} />),
   sun: svg(
     14,
     <>
@@ -1929,6 +1932,12 @@ function TaskDetailView({
           )}
         </section>
 
+        <TaskChanges
+          id={t.id}
+          // a new commit comes from a run, a merge request or a move to review: look again then
+          refreshKey={`${t.status}|${t.merge_state}|${t.merge_sha}|${runs.filter((r) => r.status !== "running").length}`}
+        />
+
         {runs.length > 0 && (
           <section className="block">
             <div className="block-head">
@@ -2095,6 +2104,160 @@ function RunView({ run, live, logTick, guard }: { run: Run; live?: LogLine[]; lo
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- changes (diff)
+
+const shortSha = (sha: string) => sha.slice(0, 7);
+
+/** A task's branch against where it left the repository's branch: files, then each file's diff, as plain text. */
+function TaskChanges({ id, refreshKey }: { id: number; refreshKey: string }) {
+  const { t: L } = usePrefs();
+  const [d, setD] = useState<TaskDiff | null>(null);
+  const [open, setOpen] = useState<Set<string>>(new Set());
+  const [reload, setReload] = useState(0);
+  const loadedFor = useRef<number | null>(null);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: refreshKey and reload are the refetch triggers
+  useEffect(() => {
+    let live = true;
+    api
+      .taskDiff(id)
+      .then((next) => {
+        if (!live) return;
+        setD(next ?? null);
+        // a small change opens whole the first time; later refreshes keep what the person opened
+        if (next && loadedFor.current !== id) {
+          loadedFor.current = id;
+          const lines = next.additions + next.deletions;
+          setOpen(new Set(next.files.length <= 5 && lines <= 400 ? next.files.map((f) => f.path) : []));
+        }
+      })
+      .catch(() => live && setD(null));
+    return () => {
+      live = false;
+    };
+  }, [id, refreshKey, reload]);
+
+  if (!d || d.task_id !== id) return null;
+  const toggle = (p: string) =>
+    setOpen((s) => {
+      const n = new Set(s);
+      if (n.has(p)) n.delete(p);
+      else n.add(p);
+      return n;
+    });
+  const allOpen = d.files.length > 0 && d.files.every((f) => open.has(f.path));
+
+  return (
+    <section className="block changes">
+      <div className="block-head">
+        <h3>{L.changes}</h3>
+        {d.files.length > 0 && (
+          <span className="muted">
+            {L.changesSummary(d.files.length)} <span className="add">+{d.additions}</span> <span className="del">−{d.deletions}</span>
+          </span>
+        )}
+        <span className="grow" />
+        {d.files.length > 0 && (
+          <button type="button" className="btn ghost tiny" onClick={() => setOpen(new Set(allOpen ? [] : d.files.map((f) => f.path)))}>
+            {allOpen ? L.collapseAll : L.expandAll}
+          </button>
+        )}
+        <button type="button" className="icon-btn" onClick={() => setReload((n) => n + 1)} title={L.refresh} aria-label={L.refresh}>
+          {Icon.refresh}
+        </button>
+      </div>
+      <div className="changes-range mono muted" title={`${d.base.sha}…${d.head}`}>
+        {L.changesRange(d.branch, d.base.ref)} · {shortSha(d.base.sha)}…{shortSha(d.head)}
+      </div>
+      {d.root_id !== d.task_id && <p className="hint">{L.changesOfTree(d.root_id)}</p>}
+      {d.merge && !d.merge.moved && <p className="hint">{L.changesMerge(shortSha(d.merge.sha))}</p>}
+      {d.merge?.moved && <p className="changes-warn">{L.changesMoved(shortSha(d.merge.branch_head))}</p>}
+      {d.uncommitted > 0 && <p className="hint">{L.changesUncommitted(d.uncommitted)}</p>}
+      {d.files.length === 0 && <p className="hint">{L.changesNone}</p>}
+      <div className="diff-files">
+        {d.files.map((f) => (
+          <DiffFileView key={f.path} f={f} open={open.has(f.path)} onToggle={() => toggle(f.path)} />
+        ))}
+      </div>
+      {d.truncated && <p className="hint">{L.changesTruncated(d.files.length)}</p>}
+    </section>
+  );
+}
+
+const STATUS_LETTER: Record<DiffFile["status"], string> = { added: "A", deleted: "D", modified: "M", renamed: "R", copied: "C", type_changed: "T" };
+
+function DiffFileView({ f, open, onToggle }: { f: DiffFile; open: boolean; onToggle: () => void }) {
+  const { t: L } = usePrefs();
+  const total = f.additions + f.deletions;
+  return (
+    <div className={`diff-file ${open ? "open" : ""}`}>
+      <button type="button" className="diff-file-head" onClick={onToggle} aria-expanded={open}>
+        <span className="caret">{Icon.chevron}</span>
+        <span className={`diff-status ${f.status}`} title={L.fileStatus[f.status]}>
+          {STATUS_LETTER[f.status]}
+        </span>
+        <span className="diff-path mono" title={f.old_path ? `${f.old_path} → ${f.path}` : f.path}>
+          {f.old_path && <span className="muted">{f.old_path} → </span>}
+          {f.path}
+        </span>
+        {f.mode !== "file" && <span className="pill">{L.modeNote[f.mode]}</span>}
+        {f.sensitive && (
+          <span className="pill sensitive" title={L.sensitiveTitle}>
+            {L.sensitive}
+          </span>
+        )}
+        <span className="grow" />
+        {!f.binary && total > 0 && (
+          <span className="diff-count mono">
+            <span className="add">+{f.additions}</span> <span className="del">−{f.deletions}</span>
+          </span>
+        )}
+      </button>
+      {open &&
+        (f.patch == null ? (
+          <div className="diff-note muted">{L.omitted[f.omitted ?? "large"]}</div>
+        ) : f.patch === "" ? (
+          <div className="diff-note muted">{L.noTextChanges}</div>
+        ) : (
+          <DiffLines patch={f.patch} />
+        ))}
+    </div>
+  );
+}
+
+/** Unified diff lines with their old and new line numbers. Text only: the repository's content is never HTML. */
+function DiffLines({ patch }: { patch: string }) {
+  const rows = useMemo(() => {
+    let a = 0;
+    let b = 0;
+    return patch.split("\n").map((text) => {
+      const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(text);
+      if (hunk) {
+        a = Number(hunk[1]);
+        b = Number(hunk[2]);
+        return { kind: "hunk", text, a: "", b: "" };
+      }
+      const c = text[0];
+      if (c === "+") return { kind: "add", text, a: "", b: String(b++) };
+      if (c === "-") return { kind: "del", text, a: String(a++), b: "" };
+      if (c === "\\") return { kind: "meta", text, a: "", b: "" };
+      return { kind: "ctx", text, a: String(a++), b: String(b++) };
+    });
+  }, [patch]);
+  return (
+    <div className="diff-lines mono">
+      {rows.map((r, i) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: a patch's lines never move
+        <div key={i} className={`dl ${r.kind}`}>
+          <span className="ln">{r.a}</span>
+          <span className="ln">{r.b}</span>
+          <span className="code">{r.text || " "}</span>
+        </div>
+      ))}
     </div>
   );
 }

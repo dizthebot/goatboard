@@ -36,6 +36,8 @@ spending without limit or waiting silently for an answer, is not. GoatBoard give
 
 - **Agents plan, build and review.** A *planner* assigns new tasks or splits them into subtasks with dependencies, a
   *dev* implements them, and a *reviewer* approves them or sends them back. Add your own agents for anything else.
+- **You see what changed.** Every task's panel shows its branch's diff, file by file, with sensitive files tagged; while
+  a merge waits for your yes, exactly the commit that was reviewed.
 - **They talk in threads.** Every task has a conversation. `@dev` wakes an agent up to answer; when an agent needs a
   decision it writes `@human` and the task lands in **Needs you**.
 - **Each task gets its own git worktree** and `board/task-N` branch. Agents never push. If you want, the board opens a

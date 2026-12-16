@@ -9,6 +9,7 @@ import { AGENTS_DIR, deleteAgent, saveAgent } from "./agents.ts";
 import { auditJsonl } from "./audit.ts";
 import { type Caller, COOKIE, identify, loadBoardToken, sameSecret, secretOf, TOKEN_FILE } from "./auth.ts";
 import * as board from "./db.ts";
+import { taskDiff } from "./diff.ts";
 import * as findings from "./findings.ts";
 import { approveAsPerson } from "./gate.ts";
 import { approveMerge, cancelMerge, requestMerge } from "./github.ts";
@@ -119,6 +120,11 @@ app.get("/api/tasks", (c) =>
 );
 app.post("/api/tasks", async (c) => c.json(board.createTask(await c.req.json(), actor(c)), 201));
 app.get("/api/tasks/:id", (c) => c.json(board.getTask(id(c.req.param("id")))));
+// what the task's branch changes; 204 while it has no branch to show
+app.get("/api/tasks/:id/diff", async (c) => {
+  const d = await taskDiff(id(c.req.param("id")));
+  return d ? c.json(d) : c.body(null, 204);
+});
 app.patch("/api/tasks/:id", async (c) => {
   const { note, ...patch } = await c.req.json<any>();
   return c.json(board.updateTask(id(c.req.param("id")), patch, actor(c), note));

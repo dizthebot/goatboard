@@ -67,9 +67,42 @@ Click a task to open it on the right:
 - The **pencil** edits the title, description and working directory; the **bin** deletes the task and its subtasks.
 - **Subtasks**, with **Add** to create one. On an epic, a line under the heading reminds you that its subtasks are the
   work.
+- **Changes**: what the task's branch changes, file by file, with each file's diff. See [Changes](#changes).
 - **Runs**: every agent run on this task, with its kind (work, review or reply), status, duration and cost. Expand
   one to read its log; a running one streams live and has a **Stop** button.
 - **Conversation**: the thread, and a box to comment. <kbd>⌘</kbd>+<kbd>Enter</kbd> sends.
+
+### Changes
+
+To decide on a task in review, or on a merge, you can read what the agent changed without leaving the board. Once a
+task in a git repository has a branch (the runner creates `board/task-N` the first time an agent works on the tree),
+its panel shows **Changes**:
+
+<Frame>
+  <img src="/images/task-changes.png" alt="The Changes section of a task: four files, a sensitive workflow and login file, a binary logo, and their diffs" style={{ maxWidth: "520px" }} />
+</Frame>
+
+- The heading counts the files and the lines added and removed. Under it, the branch, what it is compared with and the
+  commit range.
+- Each file shows how it changed (**A**dded, **M**odified, **D**eleted, **R**enamed, with its old name), its line
+  counts, and a **sensitive** tag when it matches the [security gate's](/guides/security-gate) sensitive paths, whether
+  the gate is on or not. Symlinks, submodules and executables are tagged too.
+- Click a file to open its diff, with old and new line numbers. A small change opens whole; **Expand all** and
+  **Collapse all** do the rest. The **↻** button looks again; the section also refreshes when a run ends, the task
+  moves or a merge is asked for.
+
+What is compared: the branch against the point where it left the branch checked out in the repository (usually
+`main`), so what happened on `main` since then is not shown, as in a pull request. A subtask shows its tree's branch,
+the top-level task's: subtasks share it.
+
+While a merge waits for approval, the section shows the commit that was reviewed: the one the board would merge, not
+whatever the branch points at now. If the branch changed after the review, a warning says so: the board won't merge
+it, and the task goes back to review (see [Pull requests](/guides/pull-requests#merging)).
+
+Changes not committed yet in the task's worktree aren't part of the diff: a line counts them.
+
+To keep the panel fast, binary files, submodules and files with more than 3,000 changed lines are only listed, the
+diffs stop at 2 MB in all (later files are only listed), and the list at 1,000 files.
 
 ## Command palette
 

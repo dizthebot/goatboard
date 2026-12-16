@@ -143,6 +143,13 @@ secrets, CI, containers, infrastructure or dependencies needs two approvals from
 one by a security reviewer or by you. The board enforces it on every agent's approval and merge request; you are not
 held.
 
+## Reading a task's changes
+
+The task panel's [Changes](/guides/the-board#changes) run `git diff` on your repository with the board's own settings:
+the repository's hooks, fsmonitor, external diff and textconv drivers (commands a repository can configure) never run,
+and paths are never quoted or rewritten. The diff is the repository's content and the UI shows it as text, never as
+HTML. Agents can't call it: it is on the REST API, not their MCP endpoint.
+
 ## Notifications
 
 A [notification webhook](/guides/notifications#webhook) is optional and off until you paste a URL. It sends the task's

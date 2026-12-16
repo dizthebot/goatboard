@@ -32,7 +32,8 @@ Or with the API: `PATCH /api/runner` with `{ "security_gate": true, "sensitive_p
   <Step title="A task reaches review">
     For a top-level task in a git repository, the board lists the files its `board/task-N` branch changes against
     the repository's checked-out branch, with a file moved away counted as changed too. If any is sensitive, the task
-    is **gated**: a note in the thread lists the files, and the task's details show a **Two keys** row. If the board
+    is **gated**: a note in the thread lists the files, and the task's details show a **Two keys** row. Its
+    [Changes](/guides/the-board#changes) tag those files as **sensitive**. If the board
     cannot list the changes, it treats the task as gated.
   </Step>
   <Step title="The first key: the usual review">
