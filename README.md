@@ -172,7 +172,8 @@ There is also a [REST API](https://goatboard.mintlify.site/reference/rest-api) a
 ## Safety
 
 - The server listens on `127.0.0.1` only, rejects any other `Host`, and only accepts writes as JSON from a local
-  origin, so a web page you visit cannot drive it.
+  origin, so a web page you visit cannot drive it. To use it from your phone or another machine, put an SSH tunnel or
+  Tailscale in front of it ([Remote access](https://goatboard.mintlify.site/guides/remote-access)).
 - Agents run with the permission mode and tools you give them; the agent editor cannot set `bypassPermissions`.
 - Agents start paused, the daily budget stops new runs once reached, and every run has a timeout, an optional spend
   limit and a number of attempts before its task is moved to *Blocked*.

@@ -32,6 +32,7 @@ is for agents that change the board's own code.
 ```
 src/
 ├── db.ts          # SQLite schema and every board rule: claims, leases, deps, wakeups, runs
+├── hosts.ts       # which Host names the server answers to (localhost + BOARD_ALLOWED_HOSTS)
 ├── server.ts      # REST API, SSE stream, /mcp, serves web/dist; binds 127.0.0.1 only
 ├── mcp.ts         # MCP tools for agents (identity from ?agent=&role=)
 ├── runner.ts      # Schedules and launches claude -p / codex exec / gemini -p / opencode run / copilot -p / cursor-agent -p, worktrees, limits, log parsing
@@ -78,8 +79,10 @@ make test
 - The notification webhook URL is a credential: never return it whole, never
   put it in an event (`setSetting`'s `shown`), and send a webhook nothing but
   the kind, the task's id and `clean()`ed title, the actor and a link.
-- The server only listens on 127.0.0.1 and rejects other `Host` headers. Do not
-  loosen that: the API can start processes on this machine.
+- The server only listens on 127.0.0.1 and rejects other `Host` headers, except
+  the exact names the person lists in `BOARD_ALLOWED_HOSTS` (hosts.ts), for a
+  tunnel or proxy they run. Do not loosen that further (no other bind address,
+  no patterns): the API can start processes on this machine.
 - Tests that import `db.ts` set `process.env.BOARD_DB` to a temporary file
   first. Never point tests at the real `board.db`.
 - Do not launch real agents in tests or CI; use a fake `claude` (or `codex`, `gemini`, `opencode`, `copilot`, `cursor-agent`) on `PATH`.

@@ -13,13 +13,15 @@ import { taskDiff } from "./diff.ts";
 import * as findings from "./findings.ts";
 import { approveAsPerson } from "./gate.ts";
 import { approveMerge, cancelMerge, requestMerge } from "./github.ts";
+import { allowedHosts, hostOf, isAllowed, isRemoteHost, sessionCookie } from "./hosts.ts";
 import { handleMcp } from "./mcp.ts";
 import * as notify from "./notify.ts";
 import * as runner from "./runner.ts";
 
 const app = new Hono<{ Variables: { caller: Caller } }>();
 const BOARD_TOKEN = loadBoardToken();
-const LOCAL_HOSTS = ["localhost", "127.0.0.1", "[::1]"];
+// names other than localhost that the person put a proxy or tunnel on (see hosts.ts); a bad list stops the server
+const ALLOWED_HOSTS = allowedHosts();
 
 app.onError((err, c) => {
   const code = err instanceof board.BoardError ? err.code : 500;
@@ -36,10 +38,9 @@ app.use("*", async (c, next) => {
   c.header("X-Content-Type-Options", "nosniff");
 });
 
-// only accept requests addressed to localhost (blocks DNS-rebinding from web pages)
+// only accept requests addressed to localhost, or to a name the person listed (blocks DNS-rebinding from web pages)
 app.use("*", async (c, next) => {
-  const host = (c.req.header("host") ?? "").replace(/:\d+$/, "");
-  if (!LOCAL_HOSTS.includes(host)) return c.text("forbidden host", 403);
+  if (!isAllowed(hostOf(c.req.header("host")), ALLOWED_HOSTS)) return c.text("forbidden host", 403);
   await next();
 });
 
@@ -53,7 +54,7 @@ app.use("*", async (c, next) => {
     try {
       host = new URL(origin).hostname;
     } catch {}
-    if (!LOCAL_HOSTS.includes(host)) return c.text("forbidden origin", 403);
+    if (!isAllowed(host, ALLOWED_HOSTS)) return c.text("forbidden origin", 403);
   }
   // /mcp too: the MCP SDK refuses other types already, and this does not depend on it
   if ((c.req.path.startsWith("/api/") || c.req.path === "/mcp") && !(c.req.header("content-type") ?? "").startsWith("application/json")) {
@@ -89,7 +90,7 @@ app.use("*", async (c, next) => {
 app.post("/api/session", async (c) => {
   const { token } = await c.req.json<{ token?: unknown }>().catch(() => ({ token: undefined }));
   if (typeof token !== "string" || !sameSecret(token, BOARD_TOKEN)) return c.json({ error: "wrong token" }, 401);
-  c.header("Set-Cookie", `${COOKIE}=${encodeURIComponent(BOARD_TOKEN)}; Path=/; HttpOnly; SameSite=Strict`);
+  c.header("Set-Cookie", sessionCookie(COOKIE, BOARD_TOKEN, isRemoteHost(hostOf(c.req.header("host")), ALLOWED_HOSTS)));
   return c.json({ ok: true });
 });
 // whether this browser is signed in (the middleware already answered 401 if not)
@@ -312,6 +313,7 @@ const port = Number(process.env.PORT ?? 7777);
 serve({ fetch: app.fetch, port, hostname: "127.0.0.1" }, () => {
   console.log(`GoatBoard on http://localhost:${port}`);
   console.log(`Open http://localhost:${port}/?token=${BOARD_TOKEN} to sign the browser in (once per browser).`);
+  if (ALLOWED_HOSTS.length) console.log(`Also answering to ${ALLOWED_HOSTS.join(", ")}, through your proxy or tunnel (HTTPS).`);
   runner.startRunner(port);
   notify.startNotifications(`http://localhost:${port}`);
 });

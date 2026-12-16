@@ -1,0 +1,102 @@
+---
+title: "Remote access"
+description: "Open the board from your phone, a laptop or a teammate's machine, without opening it to the network."
+---
+
+The board listens on `127.0.0.1` only, and answers only requests addressed to `localhost`. That keeps it off your
+network: its API starts processes on your machine. To use it from another device, you put something **on the board's
+machine** in front of it, which you control and which brings the requests to `127.0.0.1`: an SSH tunnel, Tailscale, or
+a reverse proxy. The board itself never listens anywhere else.
+
+| From | Use | The board needs |
+|---|---|---|
+| A computer you can SSH from | [An SSH tunnel](#an-ssh-tunnel) | Nothing. |
+| Your phone, or any device on your tailnet | [Tailscale](#tailscale) | `BOARD_ALLOWED_HOSTS` |
+| Your team, through your own HTTPS server | [A reverse proxy](#a-reverse-proxy) | `BOARD_ALLOWED_HOSTS` |
+
+Every request still needs the board token, whichever way it comes in: sign each browser in with the link `npm start`
+prints, using the name you reach the board at.
+
+<Warning>
+  Whoever has the board token can start agents on your machine, with your accounts. Share the board only with people
+  you would let run commands there, keep it off the public internet (no Tailscale Funnel, no open port), and treat the
+  token like a password.
+</Warning>
+
+## An SSH tunnel
+
+From the other computer, forward a local port to the board:
+
+```bash
+ssh -N -L 7777:127.0.0.1:7777 you@board-machine
+```
+
+Then open `http://localhost:7777/?token=…` there. To the board, the requests come from `localhost`, so it needs no
+setting. Run `npm run board -- url` on the board's machine to print the link.
+
+## Tailscale
+
+[`tailscale serve`](https://tailscale.com/kb/1312/serve) gives the board an HTTPS address that only the devices on your
+tailnet can reach, such as `https://board-machine.example.ts.net`.
+
+<Steps>
+  <Step title="Serve the board on your tailnet">
+    On the board's machine:
+    ```bash
+    tailscale serve --bg 7777
+    ```
+  </Step>
+  <Step title="Tell the board its name">
+    Requests through Tailscale are addressed to the machine's tailnet name, which the board refuses until you list it.
+    Start the board with:
+    ```bash
+    BOARD_ALLOWED_HOSTS=board-machine.example.ts.net npm start
+    ```
+    It prints `Also answering to board-machine.example.ts.net` when it starts.
+  </Step>
+  <Step title="Sign in from the other device">
+    Open `https://board-machine.example.ts.net/?token=…` on the phone or laptop, with the token from the link the
+    board printed.
+  </Step>
+</Steps>
+
+Not `tailscale funnel`: Funnel puts the address on the public internet.
+
+## A reverse proxy
+
+Any HTTPS server on the board's machine can forward a name to `127.0.0.1:7777`, as long as you list that name in
+`BOARD_ALLOWED_HOSTS`. With [Caddy](https://caddyserver.com), which keeps the `Host` header and gets a certificate for
+you:
+
+```text Caddyfile
+board.example.com {
+	reverse_proxy 127.0.0.1:7777
+}
+```
+
+```bash
+BOARD_ALLOWED_HOSTS=board.example.com npm start
+```
+
+Keep the proxy reachable only from your network or VPN, or put your own sign-in in front of it.
+
+## What `BOARD_ALLOWED_HOSTS` changes
+
+`BOARD_ALLOWED_HOSTS` is a comma-separated list of exact host names. For those names, and only those:
+
+- requests addressed to them are answered, as `localhost` ones are;
+- the UI's writes from a page on them are accepted (the board still refuses writes from any other site);
+- the sign-in cookie is marked `Secure`, so browsers only send it over HTTPS. Reach a listed name over HTTPS, as
+  Tailscale and Caddy do.
+
+There are no patterns: `*`, `*.ts.net`, a URL or a name with a port stop the server with an error, rather than letting
+every name in. The board keeps listening on `127.0.0.1`, and agents keep reaching it at `http://127.0.0.1:<port>/mcp`.
+
+## The CLI and other MCP clients
+
+The [CLI](/guides/cli) and external MCP clients take the board's address too. Point them at the tunnel or the name,
+with the board token:
+
+```bash
+BOARD_URL=https://board-machine.example.ts.net BOARD_TOKEN=… npm run board -- ls
+```

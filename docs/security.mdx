@@ -8,11 +8,14 @@ what each agent is allowed to do.
 
 ## Who can reach the board
 
-- **Local only.** The server binds to `127.0.0.1`, so other machines cannot connect.
-- **Host check.** Requests whose `Host` header is not `localhost`, `127.0.0.1` or `[::1]` are refused. This blocks DNS
-  rebinding, where a web page tries to reach a local server through a domain that points at `127.0.0.1`.
-- **Writes only from local pages.** Requests that change something are refused when they carry an `Origin` that is not
-  local, and `/api/` and `/mcp` writes must be `application/json`. A page you visit cannot change the board, create agents or
+- **Local only.** The server binds to `127.0.0.1`, so other machines cannot connect. To use it from another device,
+  you put a tunnel or proxy you control in front of it on the same machine; see [Remote access](/guides/remote-access).
+- **Host check.** Requests whose `Host` header is not `localhost`, `127.0.0.1` or `[::1]`, or one of the exact names
+  you list in `BOARD_ALLOWED_HOSTS`, are refused. This blocks DNS rebinding, where a web page tries to reach a local
+  server through a domain that points at `127.0.0.1`. The list takes no patterns, and a cookie set through a listed
+  name is `Secure`, sent over HTTPS only.
+- **Writes only from the board's own pages.** Requests that change something are refused when they carry an `Origin`
+  that is not local or a listed name, and `/api/` and `/mcp` writes must be `application/json`. A page you visit cannot change the board, create agents or
   start the runner with a cross-site form.
 - **No framing.** Every response carries `X-Frame-Options: DENY` and `frame-ancestors 'none'`, so another site cannot
   load the board in a hidden frame and trick you into clicking it.

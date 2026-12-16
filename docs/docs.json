@@ -48,6 +48,7 @@
           "guides/running-agents",
           "guides/pull-requests",
           "guides/notifications",
+          "guides/remote-access",
           "guides/security-findings",
           "guides/security-gate",
           "guides/audit-and-metrics",
