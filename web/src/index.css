@@ -2134,6 +2134,22 @@ code {
 .agent-modal .seg button {
   white-space: nowrap;
 }
+/* the engine's logo: in its colours once chosen or pointed at, toned down otherwise */
+.engine-icon {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  filter: grayscale(1);
+  opacity: 0.6;
+  transition:
+    filter 0.12s,
+    opacity 0.12s;
+}
+.seg button.on .engine-icon,
+.seg button:hover .engine-icon {
+  filter: none;
+  opacity: 1;
+}
 .seg.wide button {
   flex: 1;
   justify-content: center;

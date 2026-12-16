@@ -24,6 +24,7 @@ import {
   type TaskDetail,
   type TaskType,
 } from "./api.ts";
+import { ENGINE_ICONS } from "./engineIcons.tsx";
 import { type Lang, type ThemePref, usePrefs } from "./i18n.tsx";
 
 // ---------------------------------------------------------------- live data
@@ -2488,6 +2489,7 @@ function AgentEditor({ name, onClose, onSaved, guard }: { name: string | null; o
                     // model names differ between engines, so switching resets it to that engine's default
                     onClick={() => f.engine !== en && set({ engine: en, model: en === "claude" ? "sonnet" : undefined })}
                   >
+                    {ENGINE_ICONS[en]}
                     {{ claude: "Claude Code", codex: "Codex", gemini: "Gemini CLI", opencode: "OpenCode" }[en]}
                   </button>
                 ))}
