@@ -1140,7 +1140,7 @@ function Settings({ r, guard }: { r: RunnerState | null; guard: Guard }) {
                 </span>
               </label>
               <TokenLimits r={r} guard={guard} />
-              <div className="set-section">GitHub</div>
+              <div className="set-section">GitHub · GitLab</div>
               <div className="set-row stack" title={L.prModeTitle}>
                 <span>{L.pullRequests}</span>
                 <div className="seg">

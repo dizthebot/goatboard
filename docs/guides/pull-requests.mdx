@@ -1,16 +1,17 @@
 ---
 title: "Pull requests"
-description: "Let the board open a pull request for each task's branch, and merge it when a reviewer agent asks."
+description: "Let the board open a pull request (a merge request on GitLab) for each task's branch, and merge it when a reviewer agent asks."
 ---
 
 Every task on a git repository has its own branch, `board/task-N` (see
 [Working directories](/concepts/working-directories)). By default that branch stays on your machine. Turn on
 **Pull requests** and the board pushes it and opens a pull request when the task reaches *Review*, so the review can
-happen on GitHub as well as on the board. Go one step further and a reviewer agent can also get the pull request
+happen on GitHub or GitLab as well as on the board. Go one step further and a reviewer agent can also get the pull request
 merged, with your approval or on its own once the checks pass.
 
-Agents never push, merge or call GitHub themselves. They ask, and the board does it, with your own `gh` login, for
-the task's own branch only, after checks that no agent can skip.
+Agents never push, merge or call GitHub or GitLab themselves. They ask, and the board does it, with your own `gh` or
+`glab` login, for the task's own branch only, after checks that no agent can skip. On GitLab everything works the
+same, with merge requests instead of pull requests and the pipeline as the checks; see [GitLab](#gitlab).
 
 | Pull requests | What the board does |
 |---|---|
@@ -22,18 +23,20 @@ the task's own branch only, after checks that no agent can skip.
 ## Set it up
 
 <Steps>
-  <Step title="Install and sign in to the GitHub CLI">
-    The board uses `gh` for everything on GitHub, with the account you are signed in with.
+  <Step title="Install and sign in to the GitHub or GitLab CLI">
+    The board uses `gh` for everything on GitHub, and `glab` for everything on GitLab, with the account you are
+    signed in with.
     ```bash
-    gh auth login
+    gh auth login      # GitHub
+    glab auth login    # GitLab (add --hostname for your own GitLab)
     ```
   </Step>
-  <Step title="Give the repository an origin on GitHub">
-    The board pushes to the repository's `origin` remote and opens the pull request against the GitHub repository's
-    default branch.
+  <Step title="Give the repository an origin on GitHub or GitLab">
+    The board pushes to the repository's `origin` remote and opens the pull request against the repository's
+    default branch. Which forge it is comes from `origin`'s URL; see [GitLab](#gitlab).
   </Step>
   <Step title="Turn it on">
-    In **Settings**, under **GitHub**, set **Pull requests** to **Open**, **Ask me** or **Auto**. It is off on a new
+    In **Settings**, under **GitHub · GitLab**, set **Pull requests** to **Open**, **Ask me** or **Auto**. It is off on a new
     board. The setting is `pull_requests` (`off`, `open`, `ask`, `auto`) in `PATCH /api/runner`.
   </Step>
 </Steps>
@@ -44,8 +47,10 @@ Each time a task moves to *Review*, the board takes the branch of its **top-leve
 and:
 
 1. **Fetches** the default branch and does nothing if the branch has no commits of its own yet.
-2. **Checks the files it changes.** A branch that changes `.github/workflows/` or `.github/actions/` is never pushed:
-   a workflow on a pushed branch runs with the repository's secrets, so an agent's change to one could read them. The
+2. **Checks the files it changes.** A branch that changes CI is never pushed: `.github/workflows/` or
+   `.github/actions/`, and `.gitlab-ci.yml`, `.gitlab/` or a file the default branch's `.gitlab-ci.yml` includes with
+   `include: local`. A workflow or pipeline on a pushed branch runs with the repository's secrets, so an agent's change
+   to one could read them. Both forges' files are protected whatever the remote, since a repository can be mirrored. The
    board says so in the thread, mentioning `@human`, and you push it yourself after reading it.
 3. **Pushes** `board/task-N` to `origin`. Never forced: if the remote branch has commits the local one lacks, git
    refuses, and the board tells you in the thread.
@@ -53,7 +58,7 @@ and:
    body. Later pushes update the same pull request.
 
 The link is saved on the top-level task, shown in its details as **Pull request**, and posted in its thread. Any
-problem, such as `gh` not being signed in or a rejected push, is posted in the thread with a mention of `@human`, so it
+problem, such as `gh` or `glab` not being signed in or a rejected push, is posted in the thread with a mention of `@human`, so it
 shows up in **Needs you**.
 
 Only committed work is pushed. The dev agent commits in the worktree; anything left uncommitted stays on your machine.
@@ -93,8 +98,9 @@ merges**) or in the file.
     - It merges only if the branch, and the pull request's head, are **still the reviewed commit**. A commit
       added after the review sends the task back to *Review*, for another one.
     - It waits while checks are **pending**, for up to an hour.
-    - It merges with `gh pr merge --squash --match-head-commit <sha>`, so GitHub refuses if the head moved in the
-      meantime. Never with `--admin`: your branch protection rules still apply.
+    - It merges with `gh pr merge --squash --match-head-commit <sha>` (on GitLab, the merge API with `squash` and
+      `sha`), so the forge refuses if the head moved in the meantime. Never with `--admin`: your branch protection
+      rules still apply.
 
     Once merged, the task moves to *Done* and its worktree is removed.
   </Step>
@@ -110,7 +116,7 @@ When a merge cannot go ahead, the board stops it, says why in the thread, and mo
 |---|---|
 | A check failed | *To do*, so the dev fixes it. |
 | The branch changed after the review | *Review*, for another review. |
-| Conflicts with the base branch, checks pending for over an hour, a closed pull request, or GitHub refused the merge | *Blocked*, mentioning `@human`. |
+| Conflicts with the base branch, checks pending for over an hour, a closed pull request, GitLab says it cannot be merged yet (approvals, unresolved threads, draft…), or the forge refused the merge | *Blocked*, mentioning `@human`. |
 
 You can also merge a task yourself from its details with **Merge**, which works on any top-level task in *Review* and
 needs no approval: the board still waits for the checks and merges the current commit. **Call off**, or moving the
@@ -126,15 +132,39 @@ pending merge until you turn merging on again.
 ## What agents can and cannot do
 
 - **Agents only ask.** `board.merge_task` is the only way an agent takes part in a merge, and the board decides.
-- **Claude Code, Gemini CLI, OpenCode and Copilot CLI agents** never get `git push`, `git merge` or `gh`, whatever
+- **Claude Code, Gemini CLI, OpenCode and Copilot CLI agents** never get `git push`, `git merge`, `gh` or `glab`, whatever
   their allowed tools say: they are on the list of tools no agent gets, which the board turns into a policy file for
   Gemini CLI, into permissions for OpenCode, and into `--deny-tool` for Copilot CLI, whose GitHub MCP server is off
   too.
 - **Cursor CLI agents** run every command in Cursor's sandbox, without network, so they cannot push either; `gh` is
-  denied too. See [Security](/security).
+  and `glab` are denied too. See [Security](/security).
 - **Codex agents** cannot reach the network from their sandbox, so they cannot push either.
-- The environment of every run leaves out `GH_TOKEN` and `GITHUB_TOKEN`, unless you add them to `BOARD_AGENT_ENV`.
-  Don't.
+- The environment of every run leaves out `GH_TOKEN`, `GITHUB_TOKEN` and `GITLAB_TOKEN`, unless you add them to
+  `BOARD_AGENT_ENV`. Don't.
+
+## GitLab
+
+A repository whose `origin` is on GitLab gets merge requests instead of pull requests, from the same setting and
+with the same rules. The board reads the URL `origin` is configured with:
+
+| `origin` host | Forge |
+|---|---|
+| `gitlab.com`, or any host with `gitlab` in its name (`gitlab.example.com`, `my-gitlab.corp`) | GitLab |
+| a host listed in `BOARD_GITLAB_HOSTS` (comma-separated), for a self-hosted GitLab under another name | GitLab |
+| anything else, including `github.com` | GitHub |
+
+Every call goes through `glab api --hostname <host>`, against the project path in the URL (`group/subgroup/app`),
+with the token `glab auth login` stored or `GITLAB_TOKEN` from the board's environment. What changes:
+
+- **Merge requests from forks** with the same branch name are never taken for the board's.
+- **The checks are the pipeline.** The board waits for the merge request's pipeline on the reviewed commit to
+  succeed. A failed or cancelled one sends the task back to *To do*. If the commit has a `.gitlab-ci.yml` and no
+  pipeline yet, it waits for one to appear; without one, there is nothing to wait for. A pipeline waiting on a manual
+  job counts as pending, so after an hour the task is *Blocked*.
+- **What GitLab says.** Conflicts, a branch that needs a rebase, missing approvals, unresolved threads or a draft
+  block the task with GitLab's reason, for you to sort out.
+- **The merge** is a squash merge with GitLab's `sha` check, so it fails if the head moved. It needs the project to
+  allow squashing; if it does not, the task is *Blocked* with GitLab's answer.
 
 ## Turning it off
 

@@ -4,10 +4,12 @@ import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import * as board from "./db.ts";
+import { CI_FILES, ciIncludes, gitlabForge, isGitlabHost, parseRemote } from "./gitlab.ts";
 
 /**
- * Pull requests for the board's branches. Agents never push or call GitHub themselves: the board does, with the
- * credentials of the person running it, and only for a task's own `board/task-N` branch.
+ * Pull requests (merge requests on GitLab) for the board's branches. Agents never push or call GitHub or GitLab
+ * themselves: the board does, with the credentials of the person running it, and only for a task's own
+ * `board/task-N` branch. Which forge a repository is on comes from its `origin` remote (see forgeOf).
  */
 
 const exec = promisify(execFile);
@@ -26,8 +28,11 @@ const CHECKS_TIMEOUT_MS = 60 * 60_000;
 
 const WORKTREES = resolve(import.meta.dirname, "..", ".worktrees");
 
-/** Files a pushed branch may not change: a workflow on a pushed branch runs with the repository's secrets. */
-const PROTECTED = [/^\.github\/(workflows|actions)(\/|$)/i];
+/**
+ * Files a pushed branch may not change: a GitHub workflow or a GitLab pipeline on a pushed branch runs with the
+ * repository's secrets. Both forges' files, whatever the remote: a repository may be mirrored on both.
+ */
+const PROTECTED = CI_FILES;
 
 /**
  * Variables that point git at one repository whatever its cwd (set, for example, while a git hook runs): the board
@@ -89,6 +94,58 @@ export async function repoOf(root: board.Task): Promise<string | null> {
 /** The branch pull requests go into: the GitHub repository's default branch. */
 export const baseBranch = (repo: string) => gh(repo, ["repo", "view", "--json", "defaultBranchRef", "--jq", ".defaultBranchRef.name"]);
 
+/** What the board does on a forge, the same on GitHub (gh) and GitLab (glab api). */
+export type Forge = ReturnType<typeof githubForge> | ReturnType<typeof gitlabForge>;
+
+function githubForge() {
+  return {
+    name: "github" as const,
+    noun: "pull request",
+    baseBranch,
+    find: findPr,
+    async create(repo: string, branch: string, base: string, title: string, body: string): Promise<Pr> {
+      const url = (await gh(repo, ["pr", "create", "--head", branch, "--base", base, "--title", title, "--body", body])).split("\n").pop()!;
+      return { number: Number(url.match(/\/pull\/(\d+)/)?.[1]), url };
+    },
+    async view(repo: string, n: number) {
+      const v = JSON.parse(await gh(repo, ["pr", "view", String(n), "--json", "headRefOid,mergeable,state"])) as {
+        headRefOid: string;
+        mergeable: string;
+        state: string;
+      };
+      return {
+        head: v.headRefOid,
+        state: v.state === "OPEN" ? ("open" as const) : v.state === "MERGED" ? ("merged" as const) : ("closed" as const),
+        conflict: v.mergeable === "CONFLICTING",
+        unknown: v.mergeable === "UNKNOWN",
+        blocked: undefined as string | undefined,
+      };
+    },
+    checks: (repo: string, n: number, _sha: string, _hasCi: boolean) => checks(repo, n),
+    async merge(repo: string, n: number, sha: string) {
+      // --match-head-commit: GitHub refuses if the head moved since the checks; never --admin, so branch protection holds
+      await gh(repo, ["pr", "merge", String(n), "--squash", "--match-head-commit", sha]);
+    },
+  };
+}
+
+/**
+ * The forge of a repository, from the URL its `origin` remote is configured with: GitLab for gitlab.com, a host with
+ * "gitlab" in its name or one listed in BOARD_GITLAB_HOSTS; GitHub otherwise, as before GitLab was supported.
+ */
+export async function forgeOf(repo: string): Promise<Forge> {
+  const url = await git(repo, ["config", "--get", "remote.origin.url"]).catch(() => "");
+  const remote = parseRemote(url);
+  if (remote && isGitlabHost(remote.host)) return gitlabForge(cmd, remote);
+  return githubForge();
+}
+
+/** What a branch may not change: the CI files, and the local files the base's .gitlab-ci.yml includes. */
+async function ciPatterns(repo: string, base: string): Promise<RegExp[]> {
+  const yaml = await git(repo, ["show", `origin/${base}:.gitlab-ci.yml`]).catch(() => "");
+  return yaml ? ciIncludes(yaml) : [];
+}
+
 /**
  * Files a commit changes against the base, as of the last fetch: NUL-separated (never quoted, so `é.yml` is seen as
  * such), renames as a deletion plus an addition, and with their new mode (symlinks and submodules stand out).
@@ -105,10 +162,17 @@ export async function changedFiles(repo: string, base: string, rev: string): Pro
   return files;
 }
 
-/** The changes the board will not push: workflows and actions, and any symlink or submodule under .github. */
-export const protectedFiles = (files: { path: string; mode: string }[]) =>
+/**
+ * The changes the board will not push: workflows and actions, GitLab CI files (and the ones `extra` names, such as
+ * what .gitlab-ci.yml includes), and any symlink or submodule under .github or .gitlab.
+ */
+export const protectedFiles = (files: { path: string; mode: string }[], extra: RegExp[] = []) =>
   files
-    .filter((f) => PROTECTED.some((re) => re.test(f.path)) || (/^\.github(\/|$)/i.test(f.path) && (f.mode === "120000" || f.mode === "160000")))
+    .filter(
+      (f) =>
+        [...PROTECTED, ...extra].some((re) => re.test(f.path)) ||
+        (/^\.git(hub|lab)(\/|$)/i.test(f.path) && (f.mode === "120000" || f.mode === "160000")),
+    )
     .map((f) => f.path);
 
 export interface Pr {
@@ -154,35 +218,35 @@ async function sync(rootId: number): Promise<Pr | null> {
     return null;
   }
   const say = (body: string) => board.addMessage(rootId, "system", body);
+  const forge = await forgeOf(repo);
   try {
-    const base = await baseBranch(repo);
+    const base = await forge.baseBranch(repo);
     await git(repo, ["fetch", "--quiet", "origin", `refs/heads/${base}:refs/remotes/origin/${base}`]);
     // one commit, settled now: what is checked below is exactly what gets pushed, whatever lands on the branch meanwhile
     const sha = await git(repo, ["rev-parse", "--verify", `refs/heads/${branch}^{commit}`]);
     const ahead = Number(await git(repo, ["rev-list", "--count", `origin/${base}..${sha}`]));
     if (!ahead) return null;
-    const blocked = protectedFiles(await changedFiles(repo, base, sha));
+    const blocked = protectedFiles(await changedFiles(repo, base, sha), await ciPatterns(repo, base));
     if (blocked.length) {
       say(
-        `@human the board will not push ${branch}: it changes ${blocked.join(", ")}. A workflow on a pushed branch runs with the repository's secrets, so push it yourself after reading it.`,
+        `@human the board will not push ${branch}: it changes ${blocked.join(", ")}. A CI workflow or pipeline on a pushed branch runs with the repository's secrets, so push it yourself after reading it.`,
       );
       return null;
     }
     // never forced: a push that would rewrite the remote branch is refused by git
     await git(repo, ["push", "--quiet", "origin", `${sha}:refs/heads/${branch}`]);
-    const existing = await findPr(repo, branch, base);
+    const existing = await forge.find(repo, branch, base);
     if (existing) {
       if (existing.url !== root.pr_url) board.setPrUrl(rootId, existing.url);
       return existing;
     }
     const body = `${root.description || root.title}\n\n---\nOpened by GoatBoard for task #${rootId}.`;
-    const url = (await gh(repo, ["pr", "create", "--head", branch, "--base", base, "--title", root.title, "--body", body])).split("\n").pop()!;
-    board.setPrUrl(rootId, url);
-    say(`Opened pull request ${url}`);
-    const n = Number(url.match(/\/pull\/(\d+)/)?.[1]);
-    return { number: n, url };
+    const pr = await forge.create(repo, branch, base, root.title, body);
+    board.setPrUrl(rootId, pr.url);
+    say(`Opened ${forge.noun} ${pr.url}`);
+    return pr;
   } catch (e) {
-    say(`@human could not push ${branch} or open its pull request: ${(e as Error).message}`);
+    say(`@human could not push ${branch} or open its ${forge.noun}: ${(e as Error).message}`);
     return null;
   }
 }
@@ -207,7 +271,7 @@ const short = (sha: string | null) => (sha ?? "").slice(0, 7);
  * pending and, for an agent, claimed by it for review and not worked on by it. Run before anything is recorded.
  */
 export function checkMergeRequest(taskId: number, agent: string, opts: { trusted: boolean }) {
-  if (!merging()) throw new board.BoardError('merging is off: the person can turn it on in Settings → GitHub ("ask" or "auto")', 403);
+  if (!merging()) throw new board.BoardError('merging is off: the person can turn it on in Settings → GitHub · GitLab ("ask" or "auto")', 403);
   const t = board.getTask(taskId);
   if (t.parent_id)
     throw new board.BoardError(
@@ -309,25 +373,27 @@ async function mergeOne(t: board.Task) {
   const branch = branchOf(t.id);
   const now = await git(repo, ["rev-parse", "--verify", `refs/heads/${branch}`]).catch(() => "");
   if (now !== t.merge_sha) return fail(t, "review", `${branch} changed since the merge was asked for (now ${short(now)}): it needs another review`);
+  const forge = await forgeOf(repo);
   const pr = await syncPr(t.id);
-  if (!pr) return fail(t, "blocked", "@human there is no pull request to merge (see the messages above)");
-  const view = JSON.parse(await gh(repo, ["pr", "view", String(pr.number), "--json", "headRefOid,mergeable,state"])) as {
-    headRefOid: string;
-    mergeable: string;
-    state: string;
-  };
-  if (view.state !== "OPEN") return fail(t, "blocked", `@human pull request ${pr.url} is ${view.state.toLowerCase()}`);
-  if (view.headRefOid !== t.merge_sha) return fail(t, "review", `the pull request's head is ${short(view.headRefOid)}, not the reviewed commit`);
-  if (view.mergeable === "CONFLICTING") return fail(t, "blocked", `@human ${pr.url} conflicts with its base branch`);
-  const list = await checks(repo, pr.number);
+  if (!pr) return fail(t, "blocked", `@human there is no ${forge.noun} to merge (see the messages above)`);
+  const view = await forge.view(repo, pr.number);
+  if (view.state !== "open") return fail(t, "blocked", `@human ${forge.noun} ${pr.url} is ${view.state}`);
+  if (view.head !== t.merge_sha) return fail(t, "review", `the ${forge.noun}'s head is ${short(view.head)}, not the reviewed commit`);
+  if (view.conflict) return fail(t, "blocked", `@human ${pr.url} conflicts with its base branch`);
+  if (view.blocked) return fail(t, "blocked", `@human ${pr.url} cannot be merged yet: ${view.blocked}`);
+  const hasCi = await git(repo, ["cat-file", "-e", `${t.merge_sha}:.gitlab-ci.yml`]).then(
+    () => true,
+    () => false,
+  );
+  const list = await forge.checks(repo, pr.number, t.merge_sha!, hasCi);
   const failed = list.filter((c) => c.bucket === "fail" || c.bucket === "cancel");
   if (failed.length) return fail(t, "todo", `checks failed on ${pr.url}: ${failed.map((c) => c.name).join(", ")}`);
-  if (view.mergeable === "UNKNOWN" || list.some((c) => c.bucket === "pending")) {
+  if (view.unknown || list.some((c) => c.bucket === "pending")) {
     if (Date.now() - (t.merge_at ?? 0) > CHECKS_TIMEOUT_MS) fail(t, "blocked", `@human the checks of ${pr.url} were still pending after an hour`);
     return; // try again on the next pass
   }
-  // --match-head-commit: GitHub refuses if the head moved since the checks above; never --admin, so branch protection holds
-  await gh(repo, ["pr", "merge", String(pr.number), "--squash", "--match-head-commit", t.merge_sha!]);
+  // the forge refuses if the head moved since the checks above; never an admin override, so branch protection holds
+  await forge.merge(repo, pr.number, t.merge_sha!);
   board.setMerge(t.id, { state: "merged" });
   board.updateTask(t.id, { status: "done" }, "system", `merged ${pr.url} (${short(t.merge_sha)})`);
   const wt = worktreeOf(t);

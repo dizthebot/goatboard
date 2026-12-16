@@ -40,6 +40,7 @@ src/
 ├── gate.ts        # Security gate: sensitive files, two keys from two reviewers
 ├── audit.ts       # Audit log export (JSONL), redacted
 ├── notify.ts      # Notifications: what needs the person, live `notification` events, the webhook
+├── gitlab.ts      # GitLab merge requests through glab api, for github.ts; GitLab CI files
 ├── diff.ts        # A task's changes for the panel: the branch's diff, with the board's own safe git
 ├── cli.ts         # `board` CLI over the REST API
 └── *.test.ts      # Tests next to the code
@@ -66,9 +67,10 @@ make test
 - Board rules live in `db.ts` and must stay atomic: a claim is one
   `UPDATE … RETURNING` inside `BEGIN IMMEDIATE`. Every change emits an event on
   `bus` so the UI and the runner react; keep that when you add one.
-- Agents never push or merge, and never get `gh`. Only `github.ts` talks to GitHub,
-  with the person's credentials, for a task's own `board/task-N` branch, and
-  only when the `pull_requests` setting allows it. Agents can only ask for a
+- Agents never push or merge, and never get `gh` or `glab`. Only `github.ts` talks
+  to GitHub, and to GitLab through `gitlab.ts` (picked by `origin`'s URL), with the
+  person's credentials, for a task's own `board/task-N` branch, and only when the
+  `pull_requests` setting allows it. Agents can only ask for a
   merge (`merge_task`); keep every check in `requestMerge`/`mergeOne`, server-side.
 - Scanner reports (`findings.ts`) are untrusted: never store a secret (only an
   HMAC of it), drop snippets, requests and responses, and pass every text

@@ -36,6 +36,7 @@ const DENIED_TOOLS = [
   // `git log/diff/show --output=<file>` writes any file, .git/config included (guard.ts puts such changes back)
   "Bash(git *--output*)",
   "Bash(gh *)",
+  "Bash(glab *)",
   "Edit(.claude/**)",
   "Write(.claude/**)",
   "Edit(.cursor/**)",
@@ -925,10 +926,10 @@ export function geminiPolicy(agent: Pick<AgentConfig, "allowed_tools">, tokenFil
     { toolName: "*", mcpName: "board", decision: "allow", priority: 900 },
     {
       toolName: "run_shell_command",
-      commandPrefix: ["git config", "git -c", "git -C", "git push", "git merge", "gh"],
+      commandPrefix: ["git config", "git -c", "git -C", "git push", "git merge", "gh", "glab"],
       decision: "deny",
       priority: 999,
-      denyMessage: "Not for agents: git configuration, pushing, merging and GitHub are the board's job.",
+      denyMessage: "Not for agents: git configuration, pushing, merging, GitHub and GitLab are the board's job.",
     },
     // `git log/diff/show --output=<file>` writes any file, .git/config included
     {
@@ -1080,6 +1081,7 @@ export function cursorConfig(agent: Pick<AgentConfig, "allowed_tools" | "permiss
   if (tools.some((t) => t === "WebFetch" || t === "WebSearch")) allow.push("WebFetch(*)");
   const deny = [
     "Shell(gh)",
+    "Shell(glab)",
     `Read(${tokenFile})`,
     `Read(${logDir}/**)`,
     ...SETTINGS_PATHS.flatMap((p) => [`Write(${p}/**)`, `Write(**/${p}/**)`]),
@@ -1199,7 +1201,7 @@ export function copilotPermissions(agent: Pick<AgentConfig, "allowed_tools" | "p
   }
   const deny = [
     // shell(x) is the exact command, shell(x:*) the command followed by anything
-    ...["git config", "git -c", "git -C", "git push", "git merge", "gh"].flatMap((c) => [`shell(${c})`, `shell(${c}:*)`]),
+    ...["git config", "git -c", "git -C", "git push", "git merge", "gh", "glab"].flatMap((c) => [`shell(${c})`, `shell(${c}:*)`]),
     ...[".claude", ".cursor", ".gemini", ".opencode", ...COPILOT_SETTINGS].map((p) => `write(${p})`),
     // remembering things across sessions is not a board agent's job
     "memory",
@@ -1273,7 +1275,8 @@ export function opencodePermission(agent: Pick<AgentConfig, "allowed_tools" | "p
     if (!cmd) bash["*"] = "allow";
     else bash[m[1].endsWith("*") ? `${cmd}*` : cmd] = "allow";
   }
-  for (const c of ["git config*", "git -c*", "git -C*", "git push*", "git merge*", "git *--output*", "gh", "gh *"]) bash[c] = "deny";
+  for (const c of ["git config*", "git -c*", "git -C*", "git push*", "git merge*", "git *--output*", "gh", "gh *", "glab", "glab *"])
+    bash[c] = "deny";
   return {
     "*": "deny",
     read: { "*": "allow", "*.env": "deny", "*.env.*": "deny", "*.env.example": "allow", [tokenFile]: "deny", [`${logDir}/*`]: "deny" },

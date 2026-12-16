@@ -312,7 +312,7 @@ describe("gemini runs", () => {
       denies.every((r) => r.includes("priority = 999")),
       "denials win over every allow",
     );
-    assert.match(p, /commandPrefix = \["git config","git -c","git -C","git push","git merge","gh"\]/);
+    assert.match(p, /commandPrefix = \["git config","git -c","git -C","git push","git merge","gh","glab"\]/);
     assert.match(p, /commandRegex = "git\\\\s\.\*--output"/);
     assert.match(p, /\.\(\?:claude\|gemini\)\//, "no writing settings the next run would load");
     assert.match(p, /argsPattern = "\/srv\/b\/board\\\\\.token\|\/srv\/b\/logs"/);

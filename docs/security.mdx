@@ -122,20 +122,24 @@ runs do not count towards the daily budget; a token limit applies. This engine i
 Agent files are read from `agents/`. Two files with the same `name` are both skipped: a name is who an agent is for
 claims, mentions and the security gate's keys, so it may not be ambiguous.
 
-## GitHub
+## GitHub and GitLab
 
-Agents never push, merge or call GitHub. With [Pull requests](/guides/pull-requests) turned on (it is off by default),
-the board itself pushes a task's `board/task-N` branch and opens its pull request, with your `gh` login:
+Agents never push, merge or call GitHub or GitLab. With [Pull requests](/guides/pull-requests) turned on (it is off by
+default), the board itself pushes a task's `board/task-N` branch and opens its pull request, with your `gh` login, or
+its merge request on GitLab, with your `glab` login:
 
 - **Only that branch**, and never with a force push.
-- **Never a branch that changes `.github/workflows/` or `.github/actions/`**, whatever the file names (git's quoting of
-  unusual names is not a way around it), nor one that adds a symlink or submodule under `.github/`. A workflow on a
-  pushed branch runs with the repository's secrets, so an agent that edits one could read them. You push those
-  yourself after reading them.
+- **Never a branch that changes CI**: `.github/workflows/`, `.github/actions/`, `.gitlab-ci.yml`, `.gitlab/`, or a
+  file the default branch's `.gitlab-ci.yml` includes locally, whatever the file names (git's quoting of unusual names
+  is not a way around it), nor one that adds a symlink or submodule under `.github/` or `.gitlab/`. A workflow or
+  pipeline on a pushed branch runs with the repository's secrets, so an agent that edits one could read them. You push
+  those yourself after reading them.
 - **Exactly the commit it checked.** The board settles the branch's commit once, checks what it changes, and pushes
   that commit, whatever lands on the branch meanwhile.
-- **Only its own pull request.** A pull request from a fork with the same branch name is never taken for the board's.
-- **Your GitHub credentials stay with the board.** Runs do not get `GH_TOKEN` or `GITHUB_TOKEN`. The board's own git
+- **Only its own pull request.** A pull or merge request from a fork with the same branch name is never taken for the
+  board's.
+- **Your credentials stay with the board.** Runs do not get `GH_TOKEN`, `GITHUB_TOKEN` or `GITLAB_TOKEN`, and no agent
+  gets `gh` or `glab`. The board's own git
   commands run without your repository's hooks; an agent's `git commit` does run them, like yours.
 
 With **Ask me** or **Auto**, agents with `can_merge: true` can also ask the board to merge. The board decides, and
@@ -145,8 +149,9 @@ an agent cannot talk its way past it:
   the code does not merge it.
 - **Only the reviewed commit.** When a reviewer claims a task, the board notes the branch's commit. If the branch has
   moved when the reviewer approves or asks to merge (a commit of its own, or another run's), the approval is refused
-  and the task waits for a new review. The board then merges exactly the commit it recorded (`--match-head-commit`).
-- **Checks and protection hold.** It waits for the pull request's checks, sends failures back to the dev, and never
+  and the task waits for a new review. The board then merges exactly the commit it recorded (`--match-head-commit` on
+  GitHub, the merge API's `sha` on GitLab).
+- **Checks and protection hold.** It waits for the pull request's checks (the pipeline, on GitLab), sends failures back to the dev, and never
   uses `--admin`, so your branch protection rules apply to its merges like anyone else's.
 - **You choose how much to trust it.** In **Ask me** you approve every merge; in **Auto** the checks are the only
   gate, so use it on repositories with CI and branch protection that you trust.

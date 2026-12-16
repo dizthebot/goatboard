@@ -41,8 +41,8 @@ spending without limit or waiting silently for an answer, is not. GoatBoard give
 - **They talk in threads.** Every task has a conversation. `@dev` wakes an agent up to answer; when an agent needs a
   decision it writes `@human` and the task lands in **Needs you**.
 - **Each task gets its own git worktree** and `board/task-N` branch. Agents never push. If you want, the board opens a
-  pull request when the task reaches review, and merges it when a reviewer agent approves it, after you say yes or
-  once CI passes.
+  pull request on GitHub, or a merge request on GitLab, when the task reaches review, and merges it when a reviewer
+  agent approves it, after you say yes or once CI passes.
 - **Scanner findings become work.** Import a report from your scanners and each finding becomes a task for the
   agents, and the next scan verifies the fix. See [For security work](#for-security-work).
 - **You stay in control.** Agents start paused. You set how many run at once, a daily budget and a daily token limit
@@ -176,8 +176,8 @@ There is also a [REST API](https://goatboard.mintlify.site/reference/rest-api) a
 - Agents run with the permission mode and tools you give them; the agent editor cannot set `bypassPermissions`.
 - Agents start paused, the daily budget stops new runs once reached, and every run has a timeout, an optional spend
   limit and a number of attempts before its task is moved to *Blocked*.
-- Agents never push, merge or call GitHub. Pull requests are off by default; when on, the board pushes only the task's
-  own branch, never forced, and never one that changes your GitHub workflows. Merges need a reviewer that did not write
+- Agents never push, merge or call GitHub or GitLab. Pull requests are off by default; when on, the board pushes only
+  the task's own branch, never forced, and never one that changes your CI (GitHub workflows, GitLab pipelines). Merges need a reviewer that did not write
   the code, the reviewed commit, passing checks and, unless you choose otherwise, your approval.
 
 [Security →](https://goatboard.mintlify.site/security)
